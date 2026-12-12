@@ -1,7 +1,8 @@
 # Proposal: how the retrieval service reads a document's content (inventory gap 4.1)
 
-- **Status:** Proposed. Nothing here is decided. The recommendation in section
-  "Recommendation" is for Carlos to accept, change or reject.
+- **Status:** Accepted by Carlos, 2026-12-12. Recorded in contracts ADR 0010
+  (`docs/adr/0010-how-retrieval-reads-a-documents-content.md`); see "Resolution" at
+  the end.
 - **Scope:** the first gap named in `docs/EVENT-INVENTORY.md` §4.1: the retrieval
   service is told to fetch a document's bytes by `document_id`, and nothing can
   serve them. This proposal compares the ways to close it and recommends one. It
@@ -359,3 +360,16 @@ only the first two change, and contracts is untouched.
    `STREAM_NAME` and `EVENT_TYPE` (ADR 0007), at the price of a half-contract.
 5. **Is retrieval's behaviour on failure (decision 4) yours to approve now, or at
    Phase 9?** The proposal treats it as a recommendation to Phase 9.
+
+## Resolution
+
+Carlos accepted option A on 2026-12-12; the decision is contracts ADR 0010.
+
+1. **Option A accepted**, B, C, D and E rejected for the reasons above.
+2. **Raw bytes**, `200`, `application/octet-stream`, no metadata; `404
+   document_not_found` and `422 invalid_request` reused (decision 1).
+3. **Open read now, authentication at Phase 13** (decision 3), recorded as a known cost.
+4. **The route's contract lives in the ADR and its OpenAPI in ingestion**, with no
+   constant or model in `rag_contracts` (question 4); no schema change, no release.
+5. **Retrieval's failure handling stays a recommendation to Phase 9** (decision 4,
+   question 5), not approved now.

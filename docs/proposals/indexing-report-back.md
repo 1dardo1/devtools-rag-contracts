@@ -1,6 +1,8 @@
 # Proposal: reporting indexing back to ingestion (inventory gap 4.2)
 
-- **Status:** Proposed. Nothing here is approved.
+- **Status:** Accepted by Carlos, 2026-12-12, for the mechanism only. Recorded in
+  contracts ADR 0011 (`docs/adr/0011-how-indexing-is-reported-back-to-ingestion.md`);
+  see "Resolution" at the end.
 - **Scope:** how ingestion could learn that a document was indexed or failed, so
   that its `status` can leave `pending`. It compares four ways and recommends one.
   It decides the *mechanism* and leaves the event's *shape* for later, for the
@@ -343,3 +345,18 @@ file says so). That change is **not** part of this one.
    wire, and it leaves the gap open for longer.
 7. **Should the scheduled consumer share the relay's workflow or have its own?**
    (**guess**: share it; that is for ingestion's proposal.)
+
+## Resolution
+
+Carlos accepted option A on 2026-12-12, for the mechanism only; the decision is
+contracts ADR 0011.
+
+1. **Option A accepted** (question 1, 2, 6): B, C and D rejected; D2 stays available
+   as the cheap fallback. Ingestion becoming a consumer is accepted.
+2. **A second stream** (question 3). Its name and bound are not decided.
+3. **`failed` then `indexed`: ignore and log** (question 4), no domain change.
+4. **`processing` is not observable** (question 5): two transitions in one
+   transaction, no third event.
+5. **Open, not answered:** the event class names and fields, a failure reason, whether
+   the consumer shares the relay's workflow (question 7), the stream's exact bound, and
+   ingestion's port change.

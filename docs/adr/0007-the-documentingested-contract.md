@@ -1,7 +1,7 @@
 # 7. The `DocumentIngested` contract
 
 - **Status:** Accepted
-- **Last revised:** 2026-11-24
+- **Last revised:** 2026-12-12
 
 ## Context
 
@@ -45,7 +45,9 @@ back), which each need a proposal of their own.
 ### 3. The stream's name
 
 - **One stream, `documents.events`, with `event_type` telling events apart.**
-  Chosen.
+  Chosen, for the events that ingestion publishes to retrieval. Contracts ADR 0011
+  puts the results travelling the other way on a second stream, so that retrieval
+  never reads its own output; the events of the two directions are kept apart.
 - **One stream per event type.** Rejected: more consumer groups and no ordering
   across types, in exchange for nothing while there is a single event.
 
