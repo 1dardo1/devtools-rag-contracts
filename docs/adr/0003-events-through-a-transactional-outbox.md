@@ -1,7 +1,7 @@
 # 3. The services communicate through events and a transactional outbox
 
 - **Status:** Accepted
-- **Last revised:** 2026-10-28
+- **Last revised:** 2026-12-12
 
 ## Context
 
@@ -90,6 +90,8 @@ silence legible is an open decision due before 4.3 (ingestion `BUILD-PLAN.md`).
 It also does not fit the free plan the ingestion API is deployed on, so 4.3
 reopens the hosting question (ingestion ADR 0025).
 
-**Negative: events flow one way.** Nothing carries indexing results back to
-ingestion, so its document status stays `pending` (`docs/EVENT-INVENTORY.md`
-§4.2). Closing that would make ingestion a consumer too, and is not decided.
+**Negative: events flow one way until the report-back is built.** Nothing carries
+indexing results back to ingestion yet, so its document status stays `pending`
+(`docs/EVENT-INVENTORY.md` §4.2). Contracts ADR 0011 decides the mechanism: retrieval
+publishes result events to a second stream and ingestion, which becomes a consumer
+too, reads them. It is decided and not built, and the events' shape is not defined.

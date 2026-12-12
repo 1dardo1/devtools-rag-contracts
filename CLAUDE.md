@@ -19,7 +19,8 @@ them that name no repository are the ingestion service's.
    a transactional outbox, 0004 Redis Streams, 0005 the corpus, 0006 this
    repository's toolchain and where it differs from ingestion's, 0007 the
    `DocumentIngested` contract, 0008 versioning and compatibility, 0009 releases are made by a
-   workflow a person starts.
+   workflow a person starts, 0010 how retrieval reads a document's content, 0011 how
+   indexing is reported back to ingestion.
 4. `docs/EVENT-INVENTORY.md` — `DocumentIngested` as ingestion writes it today,
    field by field. **Where Phase 3 starts.**
 
@@ -127,8 +128,8 @@ a change to something already published.
 ## Current phase
 
 **Phase 3 is done: `DocumentIngested` is defined, released as `v0.3.0`, and
-ingestion consumes it. Two gaps the inventory names remain open, and no
-repository owns either yet.**
+ingestion consumes it. Both gaps the inventory names are now decided, as
+mechanisms only; nothing is built for either.**
 
 - **`DocumentIngested` is defined** in `rag_contracts.events` (ADR 0007), which
   answers the inventory's seven questions. Pydantic is the first dependency.
@@ -149,21 +150,32 @@ repository owns either yet.**
   public since 2026-11-21. The retrieval repository exists, empty, and may now be
   built.
 
-**`docs/EVENT-INVENTORY.md` is where Phase 3 started.** It describes
-`DocumentIngested` as ingestion writes it, field by field with sources, and names
-two gaps no repository owns yet:
+**`docs/EVENT-INVENTORY.md` is where Phase 3 started.** It names two gaps, both
+decided by Carlos on 2026-12-12:
 
-1. **The consumer has no way to fetch a document's content.** Redis Streams is not
-   a content store, so this needs a proposal before retrieval can consume anything.
-2. **Nothing reports indexing back**, so ingestion's status never leaves `pending`.
+1. **Content fetch: decided, ADR 0010.** Retrieval reads the bytes from a new route
+   on ingestion, `GET /documents/{document_id}/content` (raw bytes, no
+   authentication until Phase 13). The route's contract lives in the ADR; there is
+   no schema change and no contracts release. Retrieval's failure handling is a
+   recommendation to its Phase 9, not decided.
+2. **Report-back: the mechanism is decided, ADR 0011.** Retrieval publishes result
+   events to a second Redis stream and ingestion consumes them with a scheduled
+   `--once` command. **Not decided:** the events' class names and fields, a failure
+   reason, the stream's name and bound, whether the consumer shares the relay's
+   workflow, and ingestion's port change. Ingestion's status still never leaves
+   `pending` until this is built.
 
-Each needs its own proposal (`COLLABORATION.md` §4 and §8) before any code.
-
-**Next:** (1) a proposal for the content-fetch gap, which must be settled before
-retrieval consumes events; (2) a proposal for the indexing report-back; (3) when
-either is approved and changes the schema, a new release under ADR 0008 and ADR
-0009, with ingestion moving to the new tag first only if the change is breaking
-for consumers.
+**Next, in order:** (1) in `devtools-rag-ingestion`, a proposal for the content
+route (it changes a port, so it needs Carlos's approval), whose pull request also
+corrects the stale snapshots here (`docs/INGESTION-AT-A-GLANCE.md` §3.1 and
+`docs/EVENT-INVENTORY.md` §4.1); (2) in `devtools-rag-retrieval`, correct
+`docs/proposals/toolchain-scaffold.md`, which says retrieval must not call
+ingestion's HTTP API; (3) in ingestion, a proposal for the report-back consumer,
+which ships before retrieval publishes, plus a pair of pull requests changing
+`ARCHITECTURE.md` and ingestion's `CLAUDE.md` (copies kept identical); (4) after
+retrieval's Phase 8 defines what indexing produces, **a contracts ADR and a minor
+release adding the two result events** (ADR 0008 and ADR 0009; a new event is not
+breaking, so no consumers-first rollout).
 
 **Keep this section current.** It is the first thing a new session reads, and a
 stale one sends the work in the wrong direction.
