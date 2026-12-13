@@ -119,11 +119,15 @@ a change to something already published.
   isolated environment, because every other check runs against an editable
   install and cannot see a module the build leaves out. A file under `src/` that
   is not importable fails that step.
-- **One skill, in `.claude/skills/`: `verification-before-completion`**, to use
+- **Skill `verification-before-completion`, in `.claude/skills/`**, to use
   without being asked before any claim that something is done, green, compatible
   or released. It is adapted from the MIT-licensed `obra/superpowers` skill of the
   same name and keeps its licence beside it. Where it and `docs/COLLABORATION.md`
   disagree, the collaboration protocol wins.
+- **`new-adr` and the `adr-writer` agent** (`.claude/skills/new-adr/`,
+  `.claude/agents/adr-writer.md`), for any decision record: a new event, a breaking
+  change, or a correction in place. The agent drafts one ADR and touches nothing else;
+  Carlos approves the decision first.
 
 ## Current phase
 
