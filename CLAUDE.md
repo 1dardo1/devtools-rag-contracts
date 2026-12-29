@@ -131,10 +131,10 @@ something already published.
 
 ## Current phase
 
-**Phase 3 is done: `DocumentIngested` is defined, released as `v0.3.0`, and
-ingestion consumes it. Of the two gaps the inventory names, the content route is
-built. The report-back has its two events (version `0.4.0`, not yet released) and
-neither service implements it.**
+**Phase 3 is done: `DocumentIngested` is defined, and ingestion publishes it. Of the
+two gaps the inventory names, both are built on ingestion's side: the content route and
+the consumer of the two indexing result events (released as `v0.4.0`). Retrieval does
+not publish those events yet.**
 
 - **`DocumentIngested` is defined** in `rag_contracts.events` (ADR 0007), which
   answers the inventory's seven questions. Pydantic is the first dependency.
@@ -144,11 +144,11 @@ neither service implements it.**
 - **The policy is ADR 0008:** two numbers (package version and `schema_version`),
   incompatible changes roll out consumers first, and services pin by tag.
   ADR 0009 governs releases: a person starts the `Release` workflow.
-- **Released: `v0.3.0`** (on `main`, on the remote). `v0.2.0` is tagged but
-  unusable by a typed consumer: it has no `py.typed`, and its `source_url`
-  pattern was stricter than ingestion's rule (ADR 0007). Never pin `v0.2.0`.
-  The wheel step in CI checks for `py.typed`.
-- **Ingestion consumes it.** It pins `v0.3.0` as a Git dependency, and its outbox
+- **Released: `v0.4.0`** (the indexing result events, ADR 0012). `v0.3.0` stays valid.
+  `v0.2.0` is tagged but unusable by a typed consumer: it has no `py.typed`, and its
+  `source_url` pattern was stricter than ingestion's rule (ADR 0007). Never pin
+  `v0.2.0`. The wheel step in CI checks for `py.typed`.
+- **Ingestion consumes it.** It pins `v0.4.0` as a Git dependency, and its outbox
   payload is built from `DocumentIngested` (its ADR 0026). Its relay (4.3) is
   built and scheduled every 15 minutes (its ADR 0027).
 - **This repository is not the gate**, and the gate is passed: ingestion has been
@@ -167,18 +167,13 @@ decided by Carlos on 2026-12-12:
    Phase 9, not decided.
 2. **Report-back: the mechanism is ADR 0011, the wire is ADR 0012.** Retrieval
    publishes `DocumentIndexed` or `DocumentIndexingFailed` (with an open `reason`) to
-   `documents.indexing` (`RESULT_STREAM_NAME`), and ingestion consumes them with a
-   scheduled `--once` command. **Not decided:** whether the consumer shares the
-   relay's workflow, and ingestion's port change. Ingestion's status still never
-   leaves `pending` until this is built.
+   `documents.indexing` (`RESULT_STREAM_NAME`). **Ingestion's consumer is built** and
+   runs as the second step of its relay workflow. **Retrieval publishes nothing yet**,
+   so a document's status still never leaves `pending`.
 
-**Next, in order:** (1) release `v0.4.0`: Carlos starts the `Release` workflow (ADR
-0009); (2) in ingestion, move the pin and build the report-back consumer: its proposal
-(`docs/proposals/indexing-result-consumer.md`) exists and is **not approved**, it ships
-before retrieval publishes, and it goes with a pair of pull requests changing
-`ARCHITECTURE.md` and ingestion's `CLAUDE.md` (copies kept identical); (3) in
-retrieval, move the pin, record the `MAXLEN ~ 100000` bound in a retrieval ADR and
-build the publisher (Phase 9).
+**Next:** in retrieval, move the pin to `v0.4.0`, record the `MAXLEN ~ 100000` bound in
+a retrieval ADR and build the publisher (Phase 9). A pair of pull requests changes
+`ARCHITECTURE.md`, which still describes ingestion as a producer only.
 
 **Keep this section current.** It is the first thing a new session reads, and a
 stale one sends the work in the wrong direction.
