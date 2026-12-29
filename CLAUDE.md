@@ -20,7 +20,7 @@ them that name no repository are the ingestion service's.
    repository's toolchain and where it differs from ingestion's, 0007 the
    `DocumentIngested` contract, 0008 versioning and compatibility, 0009 releases are made by a
    workflow a person starts, 0010 how retrieval reads a document's content, 0011 how
-   indexing is reported back to ingestion.
+   indexing is reported back to ingestion, 0012 the two indexing result events.
 4. `docs/EVENT-INVENTORY.md` — `DocumentIngested` as ingestion writes it today,
    field by field. **Where Phase 3 starts.**
 
@@ -72,7 +72,7 @@ The ingestion service is ahead of this repository. It already writes the event t
 its outbox, so these points are **constraints Phase 3 inherits, not choices it
 gets to make**. Each one has a source; read it before arguing with it.
 
-- **One event exists: `DocumentIngested`**, with five fields — `document_id`,
+- **Ingestion publishes one event, `DocumentIngested`**, with five fields — `document_id`,
   `collection_id`, `content_hash`, `metadata`, `occurred_at`. Its shape was
   agreed at ingestion `ROADMAP.md` 1.4. Source: `domain/events.py` there.
 - **It does not carry the content.** A consumer fetches the bytes by
@@ -132,8 +132,9 @@ something already published.
 ## Current phase
 
 **Phase 3 is done: `DocumentIngested` is defined, released as `v0.3.0`, and
-ingestion consumes it. Both gaps the inventory names are decided: the content
-route is built, the report-back is not.**
+ingestion consumes it. Of the two gaps the inventory names, the content route is
+built. The report-back has its two events (version `0.4.0`, not yet released) and
+neither service implements it.**
 
 - **`DocumentIngested` is defined** in `rag_contracts.events` (ADR 0007), which
   answers the inventory's seven questions. Pydantic is the first dependency.
@@ -164,20 +165,20 @@ decided by Carlos on 2026-12-12:
    (its pull request #80); whether the deployed service serves it has not been
    checked from here. Retrieval's failure handling is a recommendation to its
    Phase 9, not decided.
-2. **Report-back: the mechanism is decided, ADR 0011.** Retrieval publishes result
-   events to a second Redis stream and ingestion consumes them with a scheduled
-   `--once` command. **Not decided:** the events' class names and fields, a failure
-   reason, the stream's name and bound, whether the consumer shares the relay's
-   workflow, and ingestion's port change. Ingestion's status still never leaves
-   `pending` until this is built.
+2. **Report-back: the mechanism is ADR 0011, the wire is ADR 0012.** Retrieval
+   publishes `DocumentIndexed` or `DocumentIndexingFailed` (with an open `reason`) to
+   `documents.indexing` (`RESULT_STREAM_NAME`), and ingestion consumes them with a
+   scheduled `--once` command. **Not decided:** whether the consumer shares the
+   relay's workflow, and ingestion's port change. Ingestion's status still never
+   leaves `pending` until this is built.
 
-**Next, in order:** (1) in ingestion, the report-back consumer: its proposal
-(`docs/proposals/indexing-result-consumer.md`) exists and is **not approved**, it
-ships before retrieval publishes, and it goes with a pair of pull requests changing
-`ARCHITECTURE.md` and ingestion's `CLAUDE.md` (copies kept identical); (2) after
-retrieval's Phase 8 defines what indexing produces, **a contracts ADR and a minor
-release adding the two result events** (ADR 0008 and ADR 0009; a new event is not
-breaking, so no consumers-first rollout).
+**Next, in order:** (1) release `v0.4.0`: Carlos starts the `Release` workflow (ADR
+0009); (2) in ingestion, move the pin and build the report-back consumer: its proposal
+(`docs/proposals/indexing-result-consumer.md`) exists and is **not approved**, it ships
+before retrieval publishes, and it goes with a pair of pull requests changing
+`ARCHITECTURE.md` and ingestion's `CLAUDE.md` (copies kept identical); (3) in
+retrieval, move the pin, record the `MAXLEN ~ 100000` bound in a retrieval ADR and
+build the publisher (Phase 9).
 
 **Keep this section current.** It is the first thing a new session reads, and a
 stale one sends the work in the wrong direction.

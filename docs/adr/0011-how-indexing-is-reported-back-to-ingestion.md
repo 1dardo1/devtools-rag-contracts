@@ -1,7 +1,7 @@
 # 11. How indexing is reported back to ingestion
 
 - **Status:** Accepted
-- **Last revised:** 2026-12-12
+- **Last revised:** 2026-12-29
 
 ## Context
 
@@ -14,7 +14,7 @@ ingestion a consumer too, and is not decided".
 
 `docs/proposals/indexing-report-back.md` compared four ways and recommended one.
 Carlos accepted its recommendation on 2026-12-12, with the sub-decisions below. **Only
-the mechanism is decided.** The event's shape is not, because a field no domain needs
+the mechanism is decided here.** The events' shape is in ADR 0012: it was left out because a field no domain needs
 is a guess on the wire (`CLAUDE.md`), and the facts such an event carries belong to
 retrieval's Phase 8, in a repository that is still empty.
 
@@ -58,9 +58,8 @@ out if that relaxes.
    0007's "one stream, `documents.events`"**, which was chosen "while there is a
    single event": putting results on the same stream would make retrieval read its own
    output. ADR 0007 is annotated in place, as `docs/COLLABORATION.md` §8 asks, to say
-   that `documents.events` carries the events from ingestion to retrieval. **The new
-   stream's name and its bound are not decided.** ADR 0004 left names to Phase 3 and
-   this record does not take one; the bound needs retrieval's outage tolerance.
+   that `documents.events` carries the events from ingestion to retrieval. The new
+   stream's name and its bound are in ADR 0012.
 2. **A conflicting report is ignored and logged.** If `failed` arrives and then
    `indexed`, ingestion keeps the status `failed`: it catches
    `IllegalStatusTransitionError` and logs it with the `document_id`. No domain
@@ -70,16 +69,12 @@ out if that relaxes.
    (`DocumentIndexingStarted` or similar) would be a new event, a minor release under
    ADR 0008.
 
-**Open, and not decided here:**
+**Open, and not decided here** (the events' names and fields, the failure reason
+and the stream's name and bound are now in ADR 0012):
 
-- **The event class names and fields.** They come from retrieval's Phase 8. The names
-  `DocumentIndexed` and `DocumentIndexingFailed` come from the request that started the
-  proposal and are not approved. The one field the mechanism forces is the document's
-  identity, `document_id`.
-- **A failure reason.** The domain's `mark_failed()` takes none and the `documents`
-  table has no column for one.
+- **Storing the failure reason.** The domain's `mark_failed()` takes none and the
+  `documents` table has no column for one.
 - **Whether the consumer is a second workflow or a second step of the relay's.**
-- **The stream's exact name and bound.**
 - **Ingestion's port change.** `DocumentRepository` has no way to save a changed
   document (`add`, `get`, `exists_with_content_hash`, `count_in_collection`). That
   needs Carlos's approval in ingestion's own proposal.
@@ -126,8 +121,8 @@ a crash, which may cost money. It is weaker than a transactional outbox.
 before ingestion reads it, the status stays `pending`: a stale value, never a wrong
 one.
 
-**Negative: a decision with its shape missing.** Nothing can be built on the wire until
-the later event ADR exists, so the gap stays open for as long as Phase 8 takes.
+**Negative: this record alone lets nothing be built on the wire.** The events came
+later, in ADR 0012, and the gap stays open until both services use them.
 
 **Correction made with this record.** The negative consequence "events flow one way" in
 contracts ADR 0003 is corrected in place, and ADR 0007's stream decision is annotated.
