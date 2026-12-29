@@ -95,9 +95,9 @@ gets to make**. Each one has a source; read it before arguing with it.
   versioning, renaming or formal schema, and that `_as_payload` in the outbox
   publisher is the one function on that side that changes.
 
-**The window for changing that shape for free closes when ingestion's relay
-(4.3) ships.** Until then nothing reads the outbox. From then on every change is
-a change to something already published.
+**The window for changing that shape for free has closed: ingestion's relay (4.3)
+has shipped** and is scheduled every 15 minutes. Every change is now a change to
+something already published.
 
 ## Rules specific to this repository
 
@@ -132,8 +132,8 @@ a change to something already published.
 ## Current phase
 
 **Phase 3 is done: `DocumentIngested` is defined, released as `v0.3.0`, and
-ingestion consumes it. Both gaps the inventory names are now decided, as
-mechanisms only; nothing is built for either.**
+ingestion consumes it. Both gaps the inventory names are decided: the content
+route is built, the report-back is not.**
 
 - **`DocumentIngested` is defined** in `rag_contracts.events` (ADR 0007), which
   answers the inventory's seven questions. Pydantic is the first dependency.
@@ -149,10 +149,10 @@ mechanisms only; nothing is built for either.**
   The wheel step in CI checks for `py.typed`.
 - **Ingestion consumes it.** It pins `v0.3.0` as a Git dependency, and its outbox
   payload is built from `DocumentIngested` (its ADR 0026). Its relay (4.3) is
-  therefore no longer blocked on this repository.
+  built and scheduled every 15 minutes (its ADR 0027).
 - **This repository is not the gate**, and the gate is passed: ingestion has been
-  public since 2026-11-21. The retrieval repository exists, empty, and may now be
-  built.
+  public since 2026-11-21. The retrieval repository exists and is being built
+  (its Phase 8 has started).
 
 **`docs/EVENT-INVENTORY.md` is where Phase 3 started.** It names two gaps, both
 decided by Carlos on 2026-12-12:
@@ -160,8 +160,10 @@ decided by Carlos on 2026-12-12:
 1. **Content fetch: decided, ADR 0010.** Retrieval reads the bytes from a new route
    on ingestion, `GET /documents/{document_id}/content` (raw bytes, no
    authentication until Phase 13). The route's contract lives in the ADR; there is
-   no schema change and no contracts release. Retrieval's failure handling is a
-   recommendation to its Phase 9, not decided.
+   no schema change and no contracts release. **Built and merged in ingestion**
+   (its pull request #80); whether the deployed service serves it has not been
+   checked from here. Retrieval's failure handling is a recommendation to its
+   Phase 9, not decided.
 2. **Report-back: the mechanism is decided, ADR 0011.** Retrieval publishes result
    events to a second Redis stream and ingestion consumes them with a scheduled
    `--once` command. **Not decided:** the events' class names and fields, a failure
@@ -169,14 +171,10 @@ decided by Carlos on 2026-12-12:
    workflow, and ingestion's port change. Ingestion's status still never leaves
    `pending` until this is built.
 
-**Next, in order:** (1) in `devtools-rag-ingestion`, a proposal for the content
-route (it changes a port, so it needs Carlos's approval), whose pull request also
-corrects the stale snapshots here (`docs/INGESTION-AT-A-GLANCE.md` §3.1 and
-`docs/EVENT-INVENTORY.md` §4.1); (2) in `devtools-rag-retrieval`, correct
-`docs/proposals/toolchain-scaffold.md`, which says retrieval must not call
-ingestion's HTTP API; (3) in ingestion, a proposal for the report-back consumer,
-which ships before retrieval publishes, plus a pair of pull requests changing
-`ARCHITECTURE.md` and ingestion's `CLAUDE.md` (copies kept identical); (4) after
+**Next, in order:** (1) in ingestion, the report-back consumer: its proposal
+(`docs/proposals/indexing-result-consumer.md`) exists and is **not approved**, it
+ships before retrieval publishes, and it goes with a pair of pull requests changing
+`ARCHITECTURE.md` and ingestion's `CLAUDE.md` (copies kept identical); (2) after
 retrieval's Phase 8 defines what indexing produces, **a contracts ADR and a minor
 release adding the two result events** (ADR 0008 and ADR 0009; a new event is not
 breaking, so no consumers-first rollout).

@@ -12,7 +12,10 @@ repeated here.
 
 **Snapshot** of [`devtools-rag-ingestion`](https://github.com/1dardo1/devtools-rag-ingestion)
 `main` at `501f557`, 2026-10-28, with section 3.2 brought up to `035ac0a`
-(ingestion #47, which changed the refusals). Paths are relative to that repository's root;
+(ingestion #47, which changed the refusals), and the endpoints table of section 3.1
+(with the `document_not_found` row of 3.2) brought up to `69cd90f` (ingestion #80,
+the content route), 2026-12-29. **The rest is older: where it says the relay does
+not exist, it is out of date.** Paths are relative to that repository's root;
 ADR numbers are its own unless stated. If its code changes, this file is wrong
 until corrected.
 
@@ -218,6 +221,8 @@ request model sets `extra="forbid"`, so an unknown field is a `422`.
 | `POST /collections` | `{"name": str}` | **`201`** | `{"collection_id": uuid}` |
 | `POST /collections/{collection_id}/documents` | `{"content": base64 str, "metadata": {...}}` | **`202`** | `{"document_id": uuid}` |
 | `GET /documents/{document_id}` | none | **`200`** | `{"document_id", "collection_id", "status", "ingested_at"}` |
+| `GET /documents/{document_id}/content` | none | **`200`** | the stored bytes, `application/octet-stream` |
+| `GET /outbox/backlog` | none | **`200`** | `{"unpublished", "oldest_unpublished_age_seconds"}` (the age is `null` when nothing waits) |
 
 Source: `api/routes.py`, `api/schemas.py`.
 
@@ -226,8 +231,9 @@ Source: `api/routes.py`, `api/schemas.py`.
 - **`metadata`** has the four fields of 2.1. `doc_type` is typed `DocType`, and
   path ids are typed `UUID`, so bad values are a FastAPI `422` before domain code.
 - **`202`, never `201`, for a document**: recorded, not finished (ADR 0015).
-- **No endpoint returns content, hash or size**
-  ([inventory gap 4.1](EVENT-INVENTORY.md#41-the-consumer-cannot-fetch-the-content)).
+- **The content route returns the bytes as submitted, whatever the document's
+  status**: no JSON, no base64, no metadata (contracts ADR 0010). No endpoint
+  returns the hash or the size.
 - **`ingested_at` is written with `Z`** by Pydantic, e.g.
   `2026-09-13T08:17:34.105557Z` (`README.md`, `tests/unit/api/test_routes.py`),
   and **drops the fraction when the microseconds are zero**
@@ -247,7 +253,7 @@ because renaming it on the wire is a breaking change (`api/error_handling.py`).
 | Status | `code` | Raised by | Endpoint |
 |---|---|---|---|
 | `404` | `collection_not_found` | `CollectionNotFoundError` | `POST …/documents` |
-| `404` | `document_not_found` | `DocumentNotFoundError` (HTTP layer; the use case returns `None`) | `GET /documents/{id}` |
+| `404` | `document_not_found` | `DocumentNotFoundError` (HTTP layer; the use case returns `None`) | `GET /documents/{id}`, `GET /documents/{id}/content` |
 | `409` | `duplicate_collection_name` | `DuplicateCollectionNameError` | `POST /collections` |
 | `409` | `duplicate_document` | `DuplicateDocumentError` | `POST …/documents` |
 | `409` | `collection_full` | `CollectionFullError` | `POST …/documents` |

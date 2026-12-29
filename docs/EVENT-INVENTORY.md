@@ -23,7 +23,7 @@ Last checked against `devtools-rag-ingestion` `main` on 2026-10-28.
 
 | Event | Producer | Consumer | Status |
 |---|---|---|---|
-| `DocumentIngested` | ingestion | retrieval | Written to the outbox; **never yet published** — the relay (ingestion 4.3) does not exist |
+| `DocumentIngested` | ingestion | retrieval | Written to the outbox and published by ingestion's relay (4.3), scheduled every 15 minutes |
 
 There are no others. Section 4 names two that may turn out to be needed.
 
@@ -187,6 +187,12 @@ Found while reading ingestion for this inventory. Neither is resolved here, and
 neither belongs to ingestion alone.
 
 ### 4.1 The consumer cannot fetch the content
+
+**Closed.** [ADR 0010](adr/0010-how-retrieval-reads-a-documents-content.md)
+decided it, and ingestion built the route in its pull request #80:
+`GET /documents/{document_id}/content` returns the stored bytes as
+`application/octet-stream`. The event did not change. What follows is the gap as it
+was found.
 
 `DocumentIngested` leaves out the bytes on the grounds that "a consumer that
 needs the bytes fetches them by `document_id`". **No endpoint returns them.**
