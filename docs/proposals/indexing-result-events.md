@@ -1,6 +1,7 @@
 # Proposal: the two indexing result events
 
-- **Status:** Proposed. Nothing here is approved, and there is no schema, code or ADR.
+- **Status:** Approved by Carlos on 2026-12-29, all seven decisions as recommended.
+  Recorded in contracts ADR 0012; the models are in `rag_contracts.events`.
 - **Date:** 2026-12-29
 - **Scope:** what contracts ADR 0011 leaves open about the wire: names, fields,
   failure reason, version, the second stream and its bound, and what ordering and
