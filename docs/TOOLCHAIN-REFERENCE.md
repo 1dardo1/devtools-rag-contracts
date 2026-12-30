@@ -1,13 +1,12 @@
 # Toolchain reference: how the ingestion service is set up
 
 **What this is.** A reference copy of the toolchain and working conventions of
-`devtools-rag-ingestion`, taken from its `main` on 2026-10-28, so that whoever
-writes this repository's scaffold proposal has it to hand without opening the
-other repository.
+`devtools-rag-ingestion`, checked against its `main` at `e38d3ba` on 2026-12-30. It was
+the input to this repository's scaffold, and is what a difference is measured against.
 
-**What this is not.** A decision. `CLAUDE.md` calls ingestion's toolchain "a
-starting point to be decided in the scaffold's proposal"; that proposal may
-diverge from any line below.
+**What this is not.** This repository's own configuration. That is `pyproject.toml`
+and `.github/workflows/`, and [ADR 0006](adr/0006-the-contracts-toolchain.md) records
+every difference and why.
 
 **ADR numbers below are the ingestion service's** (`devtools-rag-ingestion/docs/adr/`),
 not this repository's. Every TOML and YAML block marked *verbatim* was copied from
@@ -37,21 +36,18 @@ and FastAPI introspect annotations heavily, a path with less mileage on 3.14.
 
 - CI pins **`uv` 0.12.10**, installed with `astral-sh/setup-uv`, pinned to a
   commit SHA: `astral-sh/setup-uv@20cfd1bf945f4377ade1205e4dbc17946fc9a30d # v10.0.1`,
-  with `version: "0.12.10"`. The same pin appears in `ci.yml` and `migrate.yml`.
+  with `version: "0.12.10"`. The same pin appears in all four workflows.
 - Python itself is fetched by `uv sync` from `.python-version`; there is no
   `actions/setup-python` step.
 - `uv sync --locked --all-groups` is the install step **and** the lockfile
   check: it fails instead of re-resolving if `uv.lock` and `pyproject.toml` have
   drifted (ADR 0008).
 - `uv.lock` header: `version = 1`, `revision = 3`, `requires-python = ">=3.14"`
-  (49 packages). The image copies `ghcr.io/astral-sh/uv:0.12.10` into its build
+  (51 packages). The image copies `ghcr.io/astral-sh/uv:0.12.10` into its build
   stage only (ADR 0019).
 
 **Why the pin (ADR 0008).** "A release of the build tool should not be able to
 change what this workflow does without a commit saying so."
-
-In the environment where this file was written, `uv --version` printed
-`uv 0.11.32 (x86_64-unknown-linux-gnu)` and `python3 --version` `Python 3.13.17`.
 
 ## 3. Build backend, layout and project metadata
 
@@ -69,12 +65,17 @@ requires-python = ">=3.14"
 license = { file = "LICENSE" }
 dependencies = [
     "alembic>=1.19.2",
+    "devtools-rag-contracts",
     "fastapi>=0.141.1",
     "psycopg[binary]>=3.3.5",
     "pydantic>=2.13.5",
     "pydantic-settings>=2.15.0",
+    "redis>=7.0.0",
     "uvicorn>=0.38.0",
 ]
+
+[tool.uv.sources]
+devtools-rag-contracts = { git = "https://github.com/1dardo1/devtools-rag-contracts", tag = "v0.4.0" }
 ```
 
 ```toml
@@ -172,8 +173,8 @@ Verbatim, `pyproject.toml`:
 [tool.mypy]
 python_version = "3.14"
 strict = true
-files = ["src", "tests"]
-mypy_path = "src"
+files = ["src", "tests", "tools"]
+mypy_path = "src:tools"
 warn_unreachable = true
 enable_error_code = [
     "ignore-without-code",
@@ -187,8 +188,8 @@ enable_error_code = [
 (`ignore_missing_imports` stays `false`; exceptions are per-module
 `[[tool.mypy.overrides]]`, so debt is visible), scope (`tests` too, the only proof
 under structural typing that fakes match ports), and silencing (a bare
-`# type: ignore` is an error). The ADR's block omits `mypy_path = "src"`; the file
-has it. Locked `mypy` is 2.3.1.
+`# type: ignore` is an error). `tools/` holds repository scripts and was added with
+them. Locked `mypy` is 2.3.1.
 
 ## 6. `pytest`
 
@@ -197,6 +198,8 @@ Verbatim, `pyproject.toml`:
 ```toml
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+# `tools/` holds repository scripts that are not part of the service.
+pythonpath = ["tools"]
 # ADR 0011. The unit suite must stay runnable on a machine with no Docker, so
 # anything that starts a container is marked and can be excluded with
 # `-m "not integration"`. `--strict-markers` turns a typo in a marker name into
@@ -207,8 +210,9 @@ markers = [
 ]
 ```
 
-**Why (ADR 0011).** Integration tests start their own PostgreSQL containers
-(`testcontainers[postgres]`), so `uv run pytest` is the whole story; the marker lets
+**Why (ADR 0011).** Integration tests start their own PostgreSQL and Redis
+containers (`testcontainers[postgres,redis]`), so `uv run pytest` is the whole story;
+the marker lets
 the unit suite run without Docker. `--strict-markers` turns a mistyped marker into
 a collection error instead of a test that escapes every filter. Locked `pytest` is
 9.1.1 (declared floor `>=8.4.2`).
@@ -243,7 +247,7 @@ token. Locked `coverage` is 7.16.1.
 
 One PEP 735 group, `dev` (`uv sync --all-groups` installs it):
 `coverage>=7.16.1`, `httpx2>=2.12.0`, `mypy>=2.3.1`, `pytest>=8.4.2`,
-`ruff>=0.16.5`, `testcontainers[postgres]>=4.15.0`. Runtime dependencies are in
+`ruff>=0.16.5`, `testcontainers[postgres,redis]>=4.15.0`. Runtime dependencies are in
 section 3. The manifest's stated rule: **declare what you import** — Pydantic is
 declared although FastAPI pulls it in, because `api/` imports it.
 
@@ -257,13 +261,13 @@ declared although FastAPI pulls it in, because `api/` imports it.
 | `pydantic-core` | 2.46.5 |
 | `pydantic-settings` | 2.15.0 |
 
-`rag_contracts` will depend on Pydantic too, and both services install it as a
-pinned Git dependency, so whatever range this repository declares has to admit
-2.13.5 or ingestion cannot resolve. Ingestion's declared floor equals its lock.
+`rag_contracts` depends on Pydantic too, with `>=2.13.5,<3`, and both services install
+it as a pinned Git dependency. **The range has to admit 2.13.5** or ingestion cannot
+resolve. Ingestion's declared floor equals its lock.
 
 ## 9. CI
 
-From `.github/workflows/ci.yml` and `.github/workflows/migrate.yml`.
+From `.github/workflows/`. The first three points are `ci.yml`'s.
 
 - Triggers: `push` to `main`, and every `pull_request`.
 - `permissions: contents: read` at workflow level.
@@ -276,11 +280,10 @@ From `.github/workflows/ci.yml` and `.github/workflows/migrate.yml`.
 |---|---|---|---|
 | `checks` | Lint, types, tests | `uv` setup, sync, ruff, format, mypy, coverage+pytest | **Yes** |
 | `image` | Image builds and starts | `docker build`, `docker run`, poll `/openapi.json` | No (ADR 0020) |
-| `compose` | Compose starts the stack | `docker compose up --wait`, post a document | No (ADR 0021) |
+| `compose` | Compose starts the stack | `docker compose up --wait`, post a document, wait for the relay to publish it, check the stream entry | No (ADR 0021) |
 
-Sources: ingestion `CLAUDE.md` ("`main` is protected by a ruleset and the check is
-required"; `image` "is not a required check") and `OPEN-DECISIONS.md` §4.4 (only
-the first job can block a merge). The ruleset lives in GitHub's interface.
+Read from GitHub's API on 2026-12-30: `Lint, types, tests` is the only required check
+on `main`, **in all three repositories**. The ruleset lives in GitHub's interface.
 
 **The `checks` job**, verbatim:
 
@@ -354,6 +357,10 @@ belongs in `checks`.
 the `production` Environment, never two at once, `uv sync --locked --no-dev`, then
 `alembic current` / `upgrade head` / `current`. Database-specific (ADR 0025).
 
+**`relay.yml`** runs the relay and then the indexing consumer, scheduled and by hand,
+in the `relay` Environment (ADRs 0027, 0032). **`watchdog.yml`** is a daily check that
+opens an issue when something needs attention (`docs/runbooks/watchdog.md`).
+
 ## 10. Repository hygiene files
 
 - **`.gitignore`**: `__pycache__/`, `*.py[cod]`, `*.egg-info/`, `.venv/`, `venv/`,
@@ -388,14 +395,12 @@ Each was hit in ingestion and is recorded there.
    `3.14.0rc2` (ADR 0002); on it, five test modules fail at collection with
    `_eval_type() got an unexpected keyword argument 'prefer_fwd_module'`
    (ingestion `CLAUDE.md`). CI is unaffected. Fix: `uvx uv@0.12.10 python install 3.14`
-   fetches a final release the older `uv` does not know about. On 2026-10-28 this
-   environment no longer matched the trap: its `uv` 0.11.32 offered
-   `cpython-3.14.6` in `uv python list`, and no 3.14 was installed at all.
-2. **Relock with the container's `uv`, not 0.12.10.** Cause: the newer `uv` also
-   prunes `greenlet` wheels SQLAlchemy never requests on s390x and riscv64, which
-   shows up as an unrelated diff in any PR touching the lockfile. Fix: run
-   `uv lock` with the environment's own `uv`; use 0.12.10 only to install Python.
-   (Specific to ingestion's dependency set; `greenlet` arrives via SQLAlchemy.)
+   fetches a final release the older `uv` does not know about.
+2. **A full relock drops `greenlet` wheels.** Cause: `uv` prunes wheels SQLAlchemy never
+   requests on s390x and riscv64, which shows up as an unrelated diff in any PR
+   touching the lockfile. Both 0.11.32 and 0.12.10 do it (ingestion `CLAUDE.md`). Fix:
+   add only the lines the change needs and check with `uv sync --locked`. Specific to
+   ingestion's dependency set; `greenlet` arrives via SQLAlchemy.
 3. **hatchling validates that the licence file exists.** Cause:
    `license = { file = "LICENSE" }`; the `Dockerfile` copied `README.md` and not
    `LICENSE`, so the first image build failed with
@@ -419,29 +424,10 @@ Each was hit in ingestion and is recorded there.
    a reverted file, and a hatchling misconfiguration left the package unbuildable
    while local commands still passed (ADR 0008). Fix: CI on a clean machine.
 
-## 13. What probably does not carry over
+## 13. What did not carry over
 
-Observations about the ingestion setup against what `CLAUDE.md` says this
-repository is. None of them is a decision.
-
-- **No database, no containers.** This repository has no infrastructure clients,
-  so `testcontainers`, the `integration` marker and the Docker-dependent coverage
-  gap have nothing to apply to. A suite with no integration half can be measured
-  in full on any machine.
-- **No image.** No `Dockerfile`, so no `image` or `compose` job, no
-  `.dockerignore`, and trap 3 applies to the consumers' builds rather than to an
-  image of this repository.
-- **No deployment.** `migrate.yml` and the `production` Environment are
-  database-specific.
-- **Service dependencies.** `alembic`, `fastapi`, `psycopg`, `uvicorn`,
-  `pydantic-settings`, and `httpx2` (for Starlette's `TestClient`) serve a process
-  this repository does not have.
-- **The `rag_ingestion` names** in `[tool.hatch.build.targets.wheel]`,
-  `[tool.coverage.run] source` and the ruff comments would be `rag_contracts`; the
-  distribution name would follow ADR 0003's pattern, `devtools-rag-contracts`.
-- **The "floor, not a pin" reasoning for `requires-python`** was made for a
-  deployed service. A library's `requires-python` constrains its consumers.
-- **`D107` and `ARG` exemptions** were justified against domain exceptions and
-  `Protocol` fakes. Whether a schema package has either is open.
-- **The PR template's "No domain file imports infrastructure"** box describes
-  ingestion's hexagonal layout.
+This repository is a library with no infrastructure, so it has no `testcontainers`, no
+`integration` marker, no `Dockerfile`, no `image` or `compose` job, no deployment
+workflow and none of the service dependencies. Trap 3 applies to its consumers' builds.
+It adds one CI step ingestion lacks: building the wheel and importing every module from
+it. [ADR 0006](adr/0006-the-contracts-toolchain.md) holds the decisions.

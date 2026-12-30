@@ -14,15 +14,16 @@ Both are copies of the files in `devtools-rag-ingestion/docs/` and are kept
 identical to them; each carries a header saying how to check. ADR numbers inside
 them that name no repository are the ingestion service's.
 
-3. `docs/adr/` — this repository's ADRs: 0001 how records are kept across
+3. `docs/SYSTEM-OVERVIEW.md` — the whole system in plain words, with diagrams.
+4. `docs/adr/` — this repository's ADRs: 0001 how records are kept across
    repositories, 0002 two services and a contracts package, 0003 events through
    a transactional outbox, 0004 Redis Streams, 0005 the corpus, 0006 this
    repository's toolchain and where it differs from ingestion's, 0007 the
    `DocumentIngested` contract, 0008 versioning and compatibility, 0009 releases are made by a
    workflow a person starts, 0010 how retrieval reads a document's content, 0011 how
    indexing is reported back to ingestion, 0012 the two indexing result events.
-4. `docs/EVENT-INVENTORY.md` — `DocumentIngested` as ingestion writes it today,
-   field by field. **Where Phase 3 starts.**
+5. `docs/EVENT-INVENTORY.md` — the three events as the services write them today,
+   field by field.
 
 **Everything relevant from the ingestion repository is here, so it should not
 need opening.** Reach for these when the question is about the producer:
@@ -30,17 +31,17 @@ need opening.** Reach for these when the question is about the producer:
 | File | Answers |
 |---|---|
 | `docs/INGESTION-AT-A-GLANCE.md` | What ingestion is now: phases, domain, ports, HTTP API and refusal codes, schema, configuration, deployment |
-| `docs/INGESTION-DECISIONS.md` | All 25 ingestion ADRs, each marked as binding the contract directly, a toolchain choice, or ingestion-only |
-| `docs/TOOLCHAIN-REFERENCE.md` | Ingestion's exact tool configuration and CI, and its known traps — the input to this repository's scaffold |
+| `docs/INGESTION-DECISIONS.md` | All 33 ingestion ADRs, each marked as binding the contract directly, a toolchain choice, or ingestion-only |
+| `docs/TOOLCHAIN-REFERENCE.md` | Ingestion's exact tool configuration and CI, and its known traps |
 
-All three are snapshots of ingestion `main` on 2026-10-28. When ingestion
+All three are snapshots of ingestion `main` on 2026-12-30. When ingestion
 changes something they describe, the pull request that changes it is where to
 correct them.
 
 ## What this repository is
 
 The **single source of truth for what crosses the wire** between the ingestion
-service and the retrieval service. Once Phase 3 is built, that means:
+service and the retrieval service. That means:
 
 - Pydantic v2 schemas for every published event.
 - Semantic versioning, with a written backward-compatibility policy.
@@ -68,13 +69,12 @@ schemas live **only** here. Copying a schema into a service defeats the split.
 
 ## What is already fixed, and where
 
-The ingestion service is ahead of this repository. It already writes the event to
-its outbox, so these points are **constraints Phase 3 inherits, not choices it
-gets to make**. Each one has a source; read it before arguing with it.
+These points come from the producer and are already on the wire. Each one has a
+source; read it before arguing with it.
 
 - **Ingestion publishes one event, `DocumentIngested`**, with five fields — `document_id`,
-  `collection_id`, `content_hash`, `metadata`, `occurred_at`. Its shape was
-  agreed at ingestion `ROADMAP.md` 1.4. Source: `domain/events.py` there.
+  `collection_id`, `content_hash`, `metadata`, `occurred_at` — plus
+  `schema_version` (ADR 0007). Source: `domain/events.py` there.
 - **It does not carry the content.** A consumer fetches the bytes by
   `document_id`. Redis Streams is not a content store.
 - **Delivery is at-least-once**, through a transactional outbox and a relay.
@@ -90,10 +90,9 @@ gets to make**. Each one has a source; read it before arguing with it.
 - **`event_type` is a literal string, `"DocumentIngested"`**, not derived from a
   class name, because a rename on the wire is a breaking change. Ingestion
   ADR 0014.
-- **The payload today uses the domain's own field names**, with UUIDs as strings
-  and `occurred_at` as ISO 8601. Ingestion ADR 0014 says Phase 3 owns any
-  versioning, renaming or formal schema, and that `_as_payload` in the outbox
-  publisher is the one function on that side that changes.
+- **The payload uses the domain's own field names**, with UUIDs as strings and
+  `occurred_at` in UTC with `Z`. Ingestion's `_as_payload` builds it from
+  `rag_contracts.events.DocumentIngested` (its ADR 0026).
 
 **The window for changing that shape for free has closed: ingestion's relay (4.3)
 has shipped** and is scheduled every 15 minutes. Every change is now a change to
@@ -131,49 +130,30 @@ something already published.
 
 ## Current phase
 
-**Phase 3 is done: `DocumentIngested` is defined, and ingestion publishes it. Of the
-two gaps the inventory names, both are built on ingestion's side: the content route and
-the consumer of the two indexing result events (released as `v0.4.0`). Retrieval does
-not publish those events yet.**
+**Phase 3 is done, and both services run on this package.** Released: `v0.4.0`, which
+both pin. Checked on 2026-12-30.
 
-- **`DocumentIngested` is defined** in `rag_contracts.events` (ADR 0007), which
-  answers the inventory's seven questions. Pydantic is the first dependency.
-- **The toolchain scaffold is done** (ADR 0006): an installable `rag_contracts`
-  and CI. **Whether `Lint, types, tests` is a required check is set in GitHub's
-  ruleset for `main`, not here.**
-- **The policy is ADR 0008:** two numbers (package version and `schema_version`),
-  incompatible changes roll out consumers first, and services pin by tag.
-  ADR 0009 governs releases: a person starts the `Release` workflow.
-- **Released: `v0.4.0`** (the indexing result events, ADR 0012). `v0.3.0` stays valid.
-  `v0.2.0` is tagged but unusable by a typed consumer: it has no `py.typed`, and its
-  `source_url` pattern was stricter than ingestion's rule (ADR 0007). Never pin
-  `v0.2.0`. The wheel step in CI checks for `py.typed`.
-- **Ingestion consumes it.** It pins `v0.4.0` as a Git dependency, and its outbox
-  payload is built from `DocumentIngested` (its ADR 0026). Its relay (4.3) is
-  built and scheduled every 15 minutes (its ADR 0027).
-- **This repository is not the gate**, and the gate is passed: ingestion has been
-  public since 2026-11-21. The retrieval repository exists and is being built
-  (its Phase 8 has started).
+- **Three events are defined** in `rag_contracts.events`: `DocumentIngested` (ADR
+  0007), and `DocumentIndexed` and `DocumentIndexingFailed` (ADR 0012).
+- **All three have a producer and a consumer.** Ingestion's relay publishes the first,
+  retrieval's consumer indexes the document and publishes a result, and ingestion's
+  consumer records it. Ingestion's runs of 2026-12-30 recorded 42 results.
+- **Both gaps the inventory named are closed:** the content route (ADR 0010) and the
+  report-back (ADRs 0011 and 0012).
+- **Both services are public**, with 39 pages indexed:
+  <https://devtools-rag-ingestion.onrender.com> and
+  <https://devtools-rag-retrieval.onrender.com>.
+- **How the background jobs start:** ingestion's relay workflow is scheduled every 15
+  minutes, which GitHub does not guarantee. Retrieval's consumer is started by hand.
+- **Never pin `v0.2.0`**: it has no `py.typed`, and its `source_url` pattern was
+  stricter than ingestion's rule (ADR 0007). `v0.3.0` is valid, without the result
+  events. CI's wheel step checks for `py.typed`.
+- **`Lint, types, tests` is a required check** on `main`. That is set in GitHub's
+  ruleset, not here.
+- **Policy:** ADR 0008 for versions and rollout, ADR 0009 for releases, which a person
+  starts with the `Release` workflow.
 
-**`docs/EVENT-INVENTORY.md` is where Phase 3 started.** It names two gaps, both
-decided by Carlos on 2026-12-12:
-
-1. **Content fetch: decided, ADR 0010.** Retrieval reads the bytes from a new route
-   on ingestion, `GET /documents/{document_id}/content` (raw bytes, no
-   authentication until Phase 13). The route's contract lives in the ADR; there is
-   no schema change and no contracts release. **Built and merged in ingestion**
-   (its pull request #80); whether the deployed service serves it has not been
-   checked from here. Retrieval's failure handling is a recommendation to its
-   Phase 9, not decided.
-2. **Report-back: the mechanism is ADR 0011, the wire is ADR 0012.** Retrieval
-   publishes `DocumentIndexed` or `DocumentIndexingFailed` (with an open `reason`) to
-   `documents.indexing` (`RESULT_STREAM_NAME`). **Ingestion's consumer is built** and
-   runs as the second step of its relay workflow. **Retrieval publishes nothing yet**,
-   so a document's status still never leaves `pending`.
-
-**Next:** in retrieval, move the pin to `v0.4.0`, record the `MAXLEN ~ 100000` bound in
-a retrieval ADR and build the publisher (Phase 9). A pair of pull requests changes
-`ARCHITECTURE.md`, which still describes ingestion as a producer only.
+**Next:** nothing is planned here. This repository changes when an event does.
 
 **Keep this section current.** It is the first thing a new session reads, and a
 stale one sends the work in the wrong direction.

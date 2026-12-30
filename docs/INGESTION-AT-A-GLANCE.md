@@ -2,20 +2,15 @@
 
 **What this is.** A description of the producer as a whole: what the ingestion
 service is, what state it is in, and every surface a contracts author or the
-future retrieval service has to know about. It exists so that nobody working here
-has to open the ingestion repository to find out.
+retrieval service has to know about. It exists so that nobody working here has to
+open the ingestion repository to find out.
 
-**What it is not.** The event itself. The `DocumentIngested` payload, its
-envelope, the delivery guarantees, the questions Phase 3 must answer and the two
-gaps in the design are in [`EVENT-INVENTORY.md`](EVENT-INVENTORY.md), and are not
+**What it is not.** The events themselves. Their payloads, the envelope and the
+delivery guarantees are in [`EVENT-INVENTORY.md`](EVENT-INVENTORY.md), and are not
 repeated here.
 
 **Snapshot** of [`devtools-rag-ingestion`](https://github.com/1dardo1/devtools-rag-ingestion)
-`main` at `501f557`, 2026-10-28, with section 3.2 brought up to `035ac0a`
-(ingestion #47, which changed the refusals), and the endpoints table of section 3.1
-(with the `document_not_found` row of 3.2) brought up to `69cd90f` (ingestion #80,
-the content route), 2026-12-29. **The rest is older: where it says the relay does
-not exist, it is out of date.** Paths are relative to that repository's root;
+`main` at `e38d3ba`, 2026-12-30. Paths are relative to that repository's root;
 ADR numbers are its own unless stated. If its code changes, this file is wrong
 until corrected.
 
@@ -23,63 +18,33 @@ until corrected.
 
 ## 1. Where it stands
 
-### 1.1 Phases
+**Built, deployed and in use.** It runs at
+<https://devtools-rag-ingestion.onrender.com>.
 
 | Phase | Units | State | Source |
 |---|---|---|---|
-| 0 Environment | 0.1 scaffold, 0.2 CI | Done | `docs/ROADMAP.md`, ADR 0008 |
-| 1 Domain | 1.1 to 1.5 | Done. `domain/` has zero external imports | `CLAUDE.md` |
-| 2 Use cases | 2.1 `IngestDocument`, 2.2 `CreateCollection`, 2.3 `GetIngestionStatus` | Done, against in-memory fakes | `tests/unit/application/test_phase_two_together.py` |
-| 3 Event schemas | n/a | **This repository. Not started** | `docs/ROADMAP.md` |
-| 4 Infrastructure | 4.1 PostgreSQL adapter, 4.2 outbox, 4.4 HTTP, 4.5 composition root | Done | ADRs 0013, 0014, 0015, 0017 |
-| | 4.3 relay, outbox to Redis Streams | **Blocked. Does not exist** | `docs/BUILD-PLAN.md` |
-| 5 Containers | 5.1 `Dockerfile` | Done. CI builds and starts the image | ADRs 0019, 0020 |
-| | 5.2 compose | Half done: `app`, `postgres`, one-shot `migrate`. No Redis, no relay | `compose.yaml`, ADR 0021 |
-| 6 Quality | 6.1 integration tests | 53 integration tests on real containers, run in CI (not explicitly marked done in `ROADMAP.md`) | ADR 0011 |
-| | 6.2 coverage | Done. Floor 99%, branch coverage on | ADR 0024 |
-| | 6.3 secrets via environment | Done. `.env.example` plus guard tests | ADR 0022 |
-| 7 Deployment | 7.2 public deployment | **In progress. This is the gate** | ADR 0025 |
-| | 7.3 README, 7.4 ADRs | Done; ADRs are continuous (25 so far) | ADR 0023, `docs/adr/` |
+| 0 Environment | Scaffold, CI | Done | `docs/ROADMAP.md`, ADR 0008 |
+| 1 Domain | Value objects, entities, rules, event, ports | Done. `domain/` has zero external imports | `domain/` |
+| 2 Use cases | `IngestDocument`, `CreateCollection`, `GetIngestionStatus` | Done, against in-memory fakes | `application/` |
+| 3 Event schemas | n/a | Done, in this repository. Ingestion pins `v0.4.0` | `pyproject.toml`, ADR 0026 |
+| 4 Infrastructure | PostgreSQL, outbox, relay, HTTP, composition root | Done | ADRs 0013 to 0017, 0027 to 0030 |
+| 5 Containers | `Dockerfile`, compose stack | Done. CI builds and starts both | ADRs 0019 to 0021 |
+| 6 Quality | Integration tests, coverage, secrets | Done. Floor 99%, branch coverage on | ADRs 0011, 0022, 0024 |
+| 7 Deployment | Public URL, README, ADRs | Done on 2026-11-21, which was the gate for the retrieval repository | ADR 0025 |
+| 13 Security | Rate limiting, hardening | Not started, except the write key | ADR 0033 |
 
-Phase 4's criterion ("a row in Postgres and a message in Redis") is half met:
-HTTP produces the `documents` row and its `outbox` row in one transaction; Redis
-is 4.3 (`docs/BUILD-PLAN.md`). **Tests:** 303 collected, 250 unit and 53
-integration (`pytest --collect-only` at `035ac0a`).
+Added since, outside those phases: the content route (contracts ADR 0010), the
+consumer of retrieval's reports (ADR 0032), the write key (ADR 0033) and a daily
+watchdog (`docs/runbooks/watchdog.md`).
 
-### 1.2 The gate
-
-The retrieval repository may not be created until ingestion has **a public URL
-and green CI** (`CLAUDE.md`). Green CI is met; the URL is not. The platform is
-chosen (5.3) and its two pull requests are merged (#44 `render.yaml`, #45
-`migrate.yml`). What remains is the owner's manual work: Neon project, GitHub
-`production` Environment secret, one migration run, the Render Blueprint, then
-the README's three requests against the public URL. A third pull request records
-the URL. **Nothing in this repository moves the gate.**
-
-### 1.3 What is blocked on this repository
-
-**4.3, the relay.** `docs/BUILD-PLAN.md` draws `EXT3 --> U43`: Phase 3 here
-must finish first, because the event's shape is this repository's.
-`OPEN-DECISIONS.md` §2 and §6 add that this repository first needs a toolchain
-scaffold. Until then the `outbox` fills and nothing drains it; every document
-stays `pending` (`README.md`, "What is not done").
-
-### 1.4 The other thing 4.3 waits on: the relay's silence
-
-A separate, ingestion-local decision, also due before 4.3. A crashed relay and
-an idle one both write nothing, so logs cannot tell them apart. ADR 0016 settled
-only the logging **mechanism** (standard library `logging`, one JSON object per
-line on stdout, `extra` under `context`) and split this out. The recorded
-proposal (ADR 0016, `OPEN-DECISIONS.md` §3, `docs/BUILD-PLAN.md`): **the API
-reports the age of the oldest unpublished outbox row.** A growing age means the
-relay is not working, read through the database both processes already share,
-with no new channel. A proposal, not a decision.
+**Tests:** 580 collected, 462 unit and 118 integration (`pytest --collect-only` at
+`e38d3ba`).
 
 ---
 
 ## 2. The domain the event is derived from
 
-`src/rag_ingestion/domain/`, 14 modules, standard library only.
+`src/rag_ingestion/domain/`, standard library only.
 
 ### 2.1 Value objects
 
@@ -123,9 +88,13 @@ Status transitions (`_ALLOWED_TRANSITIONS`), through three methods only:
 
 Any other move raises `IllegalStatusTransitionError`. A failed document is
 recovered by **submitting the content again**, which creates a new document with
-a new `document_id`. It is never revived. **Nothing in the service calls any of
-the three methods today**, so every stored document is `pending`. See
-[inventory gap 4.2](EVENT-INVENTORY.md#42-nothing-reports-indexing-back).
+a new `document_id`. It is never revived.
+
+**`RecordIndexingResult` calls all three methods** when retrieval reports a result
+(ADR 0032). It goes through `processing` without storing it, so a stored status is
+`pending`, `indexed` or `failed`. The first report wins: a later, different one is
+logged and changes nothing. See
+[inventory 4.2](EVENT-INVENTORY.md#42-nothing-reports-indexing-back).
 
 **`Collection`** (`domain/collection.py`), equality and hash on `collection_id`.
 Fields: `collection_id: CollectionId` (minted by `CreateCollection`, never
@@ -174,8 +143,8 @@ it true under concurrency). The same holds for collection names.
 
 ### 2.5 The ports
 
-`domain/ports.py`, all `typing.Protocol`, **all synchronous** (ADR 0007). Copied
-exactly, docstrings removed:
+`domain/ports.py`, all `typing.Protocol`, **all synchronous** (ADR 0007). Those that
+store a document and announce it, copied exactly, docstrings removed:
 
 ```python
 class Clock(Protocol):
@@ -201,10 +170,20 @@ class EventPublisher(Protocol):
     def publish(self, event: DocumentIngested) -> None: ...
 ```
 
-Adapters (`infrastructure/`): `PostgresDocumentRepository`,
-`PostgresCollectionRepository`, `PostgresOutboxEventPublisher` (psycopg 3,
-hand-written SQL, **none of them commits**, ADR 0013), and `SystemClock`, which
-returns `datetime.now(UTC)`. There is no Redis publisher.
+The others, each narrow because it has one client:
+
+| Port | Used by | Adapter |
+|---|---|---|
+| `DocumentContentReader` | The content route | `PostgresDocumentContentReader` |
+| `EventBacklog` | `GET /outbox/backlog` and the relay | `PostgresEventBacklog` |
+| `Outbox` | The relay: claim rows, mark them published | `PostgresOutbox` |
+| `EventBroker` | The relay: send one row | `RedisEventBroker` |
+| `IndexingResultStream` | The indexing consumer: read reports, acknowledge | `RedisIndexingResultStream` |
+| `DocumentStatusRecorder` | The indexing consumer: lock a document, save its status | `PostgresDocumentStatusRecorder` |
+
+Adapters are in `infrastructure/`: psycopg 3 with hand-written SQL, and `redis-py`.
+**No PostgreSQL adapter commits** (ADR 0013). `SystemClock` returns
+`datetime.now(UTC)`.
 
 ---
 
@@ -218,13 +197,18 @@ request model sets `extra="forbid"`, so an unknown field is a `422`.
 
 | Method and path | Request body | Success | Response body |
 |---|---|---|---|
-| `POST /collections` | `{"name": str}` | **`201`** | `{"collection_id": uuid}` |
-| `POST /collections/{collection_id}/documents` | `{"content": base64 str, "metadata": {...}}` | **`202`** | `{"document_id": uuid}` |
+| `POST /collections` (key) | `{"name": str}` | **`201`** | `{"collection_id": uuid}` |
+| `POST /collections/{collection_id}/documents` (key) | `{"content": base64 str, "metadata": {...}}` | **`202`** | `{"document_id": uuid}` |
 | `GET /documents/{document_id}` | none | **`200`** | `{"document_id", "collection_id", "status", "ingested_at"}` |
 | `GET /documents/{document_id}/content` | none | **`200`** | the stored bytes, `application/octet-stream` |
 | `GET /outbox/backlog` | none | **`200`** | `{"unpublished", "oldest_unpublished_age_seconds"}` (the age is `null` when nothing waits) |
 
 Source: `api/routes.py`, `api/schemas.py`.
+
+- **(key) means the request needs an `X-API-Key` header** equal to the
+  `WRITE_API_KEY` setting, or it answers `401` before opening a database connection.
+  Reads need none. **With the setting empty, writes are open** and the service only
+  logs a warning when it starts (ADR 0033).
 
 - **`content` is base64 inside JSON** (`Base64Bytes`); UTF-8 strings and
   `multipart/form-data` were rejected (ADR 0015). Over-padding is tolerated.
@@ -237,21 +221,25 @@ Source: `api/routes.py`, `api/schemas.py`.
 - **`ingested_at` is written with `Z`** by Pydantic, e.g.
   `2026-09-13T08:17:34.105557Z` (`README.md`, `tests/unit/api/test_routes.py`),
   and **drops the fraction when the microseconds are zero**
-  (`2026-10-28T08:00:00Z`, checked). The event's `occurred_at` uses `+00:00`.
+  (`2026-10-28T08:00:00Z`, checked). The event's `occurred_at` also uses `Z`.
   The value is read back from PostgreSQL, so its offset follows the session
   `TimeZone`, which no code sets; the `Z` was observed on `postgres:16` (UTC by
   default), not yet on Neon.
-- Every response carries an **`X-Request-Id`** header, minted per request. An
-  inbound one is ignored (`api/request_id.py`).
+- Responses carry an **`X-Request-Id`** header, minted per request; an inbound one is
+  ignored (`api/request_id.py`). Two answers lack it: the body cap's `413` (ADR 0018),
+  and an unhandled `500`, such as a failed commit, which is plain text (ADR 0017).
 
 ### 3.2 Refusals
 
 **Every refusal answers `{"code": str, "detail": str}`** (`ErrorResponse`),
-and every `4xx` in the OpenAPI document declares that shape. `code` is a literal string, never derived from a class name,
-because renaming it on the wire is a breaking change (`api/error_handling.py`).
+and every `4xx` in the OpenAPI document declares that shape. `code` is a literal
+string, never derived from a class name, because renaming it on the wire is a
+breaking change (`api/error_handling.py`). What the framework itself refuses, such as
+an unknown route, has no handler there and keeps FastAPI's own shape.
 
 | Status | `code` | Raised by | Endpoint |
 |---|---|---|---|
+| `401` | `invalid_api_key` | `WriteKeyRefusedError` (`api/write_key.py`) | both `POST` routes |
 | `404` | `collection_not_found` | `CollectionNotFoundError` | `POST …/documents` |
 | `404` | `document_not_found` | `DocumentNotFoundError` (HTTP layer; the use case returns `None`) | `GET /documents/{id}`, `GET /documents/{id}/content` |
 | `409` | `duplicate_collection_name` | `DuplicateCollectionNameError` | `POST /collections` |
@@ -266,15 +254,10 @@ because renaming it on the wire is a breaking change (`api/error_handling.py`).
 | `500` | `internal_error` | any `DomainError` not in the table | any |
 
 Sources: `api/error_handling.py`, `api/body_limit.py`. One handler answers
-domain errors, the unknown document and validation failures. For
+domain errors, the unknown document, the refused key and validation failures. For
 `invalid_request`, `detail` names each failing location and why
 (`body.metadata.doc_type: Input should be …`) and **never echoes the input**,
 which for a document is its content.
-
-Until ingestion #47 (merged 2026-10-28) two refusals broke the shape: the unknown
-document answered FastAPI's `{"detail": "…"}` with no `code`, and validation
-failures answered `{"detail": [ … ]}`. A client written against an older
-snapshot may still expect those.
 
 ### 3.3 Two size caps, not one
 
@@ -363,8 +346,9 @@ What a consumer should know about it (ADR 0012):
 - **`doc_type` is not constrained** in the database; a misspelled value is
   storable and fails only when read back through `DocType`.
 - **No `ON DELETE`** on the foreign key; nothing deletes collections or documents.
-- **`outbox` has no foreign key to `documents`** and rows are never deleted;
-  `published_at IS NULL` is the backlog, which the relay will set.
+- **`outbox` has no foreign key to `documents`** and rows are never deleted.
+  `published_at IS NULL` is the backlog; the relay sets the column. Deleting
+  published rows after 30 days is proposed, not built (ADR 0031).
 - **`outbox_id` orders by insert, not commit**: no global ordering
   ([inventory §2](EVENT-INVENTORY.md#2-delivery-guarantees)). **`jsonb`
   normalises** key order and whitespace.
@@ -380,14 +364,17 @@ What a consumer should know about it (ADR 0012):
 | Variable | Read by | Required | Default | Meaning |
 |---|---|---|---|---|
 | `DATABASE_URL` | `Settings`, `migrations/env.py` | Yes | none | Plain libpq URL (`postgresql://…`). **Not** SQLAlchemy's `postgresql+psycopg://`, which `psycopg.connect` rejects; `env.py` adds that prefix for Alembic (ADR 0017) |
+| `WRITE_API_KEY` | The API | No | none: writes are open | The key of section 3.1. Printable ASCII, or the service does not start |
+| `REDIS_URL` | The relay and the indexing consumer | By those two | none | `redis://` or, with TLS, `rediss://`. The API ignores it |
+| `RELAY_BATCH_SIZE` | The relay | No | `100` | Outbox rows sent in one transaction (ADR 0028) |
 | `LOG_LEVEL` | `Settings` | No | `INFO` | Any `logging` level name |
 | `MAX_BODY_BYTES` | `Settings` | No | `7340032` | The transport cap of section 3.3 |
 | `PORT` | Render only | n/a | `8000` in `render.yaml` | Tells Render where the image listens. `Settings` does not read it |
 
 Sources: `config.py`, `.env.example`, `render.yaml`. `Settings` has
-`extra="forbid"`. A deployment's `DATABASE_URL` carries a password and lives only
-in Render's dashboard (`sync: false`) and the GitHub `production` Environment
-secret (ADRs 0022, 0025). No other credential exists.
+`extra="forbid"`. The three secrets, `DATABASE_URL`, `REDIS_URL` and `WRITE_API_KEY`,
+live in Render's dashboard or in GitHub Environments, never in the repository
+(ADRs 0022, 0025, 0027, 0033).
 
 ### 5.2 Process model
 
@@ -396,33 +383,45 @@ secret (ADRs 0022, 0025). No other credential exists.
   (`Dockerfile`, ADR 0019).
 - **One connection and one transaction per request**: `transaction_per_request`
   in `main.py` connects, commits on success, rolls back on any exception, closes.
-  It is the whole transaction boundary. No pool (`OPEN-DECISIONS.md` §5.3); no
-  connection until a request arrives.
-- **The relay is a separate process with its own lifecycle**, sharing only the
-  database (`CLAUDE.md`). **It does not exist yet**, nor any Redis client.
+  **The commit runs before the response is sent**, so a `201` or `202` is never
+  answered for a write that failed to commit (ADR 0017). No pool; no connection until
+  a request arrives.
+- **The relay is a separate command**, `python -m rag_ingestion.relay`, with `--once`
+  (drain the outbox and exit) or `--loop`. Per batch it locks rows, sends each with
+  `XADD`, marks them and commits (ADR 0028). It exits 0 when done, 1 if it could not
+  send, 2 on bad configuration, and 3 if the oldest waiting event is older than
+  `--alarm-after-minutes` (30).
+- **The indexing consumer is another**, `python -m rag_ingestion.indexing_consumer
+  --once`. It reads `documents.indexing` with the group `ingestion`, applies the
+  reports, commits, and only then acknowledges (ADR 0032).
 - **Logs**: one JSON object per line on stdout, uvicorn's included (ADR 0016).
 - **No health endpoint.** Compose and Render probe `/openapi.json`, which proves
-  the process, not the database (`OPEN-DECISIONS.md` §4.1).
+  the process, not the database.
 
-### 5.3 Deployment (7.2, in progress)
+### 5.3 Deployment
 
 | | Choice | Source |
 |---|---|---|
 | Compute | Render free web service, `runtime: docker`, the repository's `Dockerfile` | `render.yaml` |
 | Database | Neon free PostgreSQL, **direct** URL (not the pooled PgBouncer one) | ADR 0025 |
 | Region | Frankfurt for both (Render `frankfurt`, Neon AWS `eu-central-1`) | ADR 0025 |
+| Broker | Upstash Redis, free plan | ADR 0027 |
+| Relay and indexing consumer | `.github/workflows/relay.yml`: two steps of one job, scheduled at `4-59/15 * * * *` and by hand, `main` only | ADRs 0027, 0032 |
 | Deploy trigger | A commit on `main`, after its CI checks pass (`autoDeployTrigger: checksPass`) | `render.yaml` |
 | Migrations | `.github/workflows/migrate.yml`: `workflow_dispatch` only, `main` only, one at a time, upgrade only. **Never at container start** (ADR 0019) | ADR 0025 |
-| Local stack | `compose.yaml`: `postgres:16` with trust auth on `127.0.0.1`, a one-shot `migrate`, `app` | ADR 0021 |
+| Daily check | `.github/workflows/watchdog.yml`: opens an issue if the backlog is old, the relay is silent, the schedules are about to be disabled or the Redis keep-alive failed | `docs/runbooks/watchdog.md` |
+| Local stack | `compose.yaml`: `postgres`, a one-shot `migrate`, `app`, `redis`, and `relay` in `--loop` mode | ADR 0021 |
 
-Known costs from ADR 0025 that reach a consumer:
+Known costs that reach a consumer:
 
 - **Two cold starts in a row.** Render sleeps the API after 15 idle minutes (up
   to about a minute to wake); Neon suspends after 5. A first request after a
   quiet spell can take close to a minute.
-- **The relay will not fit.** Render's free plan has no background workers; the
-  platform question reopens at 4.3, and Fly.io may win it then.
-- **Writes are unauthenticated** until Phase 13, bounded by Neon's 0.5 GB.
+- **The relay's schedule is not guaranteed.** GitHub can start a run late or skip it,
+  and disables schedules after 60 days without repository activity. `GET
+  /outbox/backlog` shows what is waiting.
+- **The stream is trimmed at about 100,000 entries**, read or not (ADR 0029).
+- **Reads are public**: whoever has a `document_id` can download its content.
 - **The health check cannot see a wrong `DATABASE_URL`**: it deploys green and
   fails on the first real request.
 
@@ -430,32 +429,10 @@ Known costs from ADR 0025 that reach a consumer:
 
 ## 6. Open decisions that touch contracts
 
-From `OPEN-DECISIONS.md` unless noted.
-
 | Item | What is open | Why it matters here |
 |---|---|---|
-| §2, §6 The relay (4.3) | Blocked on Phase 3 here and on this repository's toolchain scaffold | Phase 3 is the unblocker. The window to change the event for free closes when the relay ships |
-| §3 The relay's silence | Proposal: the API reports the age of the oldest unpublished outbox row | Ingestion-only; changes its HTTP API, not the event |
-| §4.1 Health endpoint | Not added; adding one is an API change | Consumers and probes depend on `/openapi.json` meanwhile |
-| §4.2 Two `413`s | Whether they should share a status; told apart by `code` | Any client of the HTTP API |
-| §6 Corpus collection | Nobody has scheduled gathering the documents | Retrieval's evaluation phase cannot run without them |
-| ADR 0025 The relay's platform | Render free cannot run a worker | Decided again at 4.3 |
-| [Inventory §3, §4](EVENT-INVENTORY.md#3-questions-phase-3-has-to-answer) | Versioning, stream shape, content fetch, status feedback | Owned here |
-
----
-
-## 7. Discrepancies between ingestion's documents and its code
-
-Found while writing this file, against commit `501f557`. **All four are now
-corrected in ingestion**: item 1 by #47, items 2 to 4 by #48, both merged
-2026-10-28. Kept so a reader of an older snapshot knows what changed.
-
-1. ~~**`README.md` says "every refusal answers with the same shape".**~~ Two did
-   not; **fixed by ingestion #47**, merged (section 3.2).
-2. ~~**`IngestDocument.execute`'s docstring said a too-large submission "is
-   refused without touching the database at all".**~~ The collection lookup runs
-   first; **corrected by ingestion #48**.
-3. ~~**`OPEN-DECISIONS.md` said twenty-four ADRs and `docs/BUILD-PLAN.md`
-   "eight".**~~ There are 25; **corrected by ingestion #48**.
-4. ~~**ADR 0012 said `doc_type` has twenty-six members.**~~ The enum has 25;
-   **corrected by ingestion #48**.
+| ADR 0031 | Deleting published outbox rows after 30 days is accepted in principle; the rest awaits approval | ADR 0008 here removes an old schema class only once no unpublished row carries it. Unpublished rows would never be deleted |
+| ADR 0029 | The stream's bound rests on estimates | A consumer that is off for longer than the stream holds loses events |
+| Health endpoint | Not added; adding one is an API change | Probes depend on `/openapi.json` meanwhile |
+| Two `413`s | Whether they should share a status; told apart by `code` | Any client of the HTTP API |
+| Phase 13 | Rate limiting and authentication beyond the write key | The content route retrieval calls is public until then |
