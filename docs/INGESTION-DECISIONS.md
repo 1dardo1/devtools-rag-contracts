@@ -1,19 +1,17 @@
 # Ingestion decisions
 
-**What this is.** A digest of all 25 architecture decision records in
+**What this is.** A digest of all 33 architecture decision records in
 `devtools-rag-ingestion`, one section each, in order, so that nobody working here
-has to go and read them there. **As of** ingestion `main` on 2026-10-28. Where a
-record states a fact that matters to the contract, the code under
-`src/rag_ingestion/` was checked the same day; disagreements are marked
-**Discrepancy** and collected at the end. **All five were corrected in ingestion
-the same day** (ingestion #48), and 0015 changed with ingestion #47; both are
-noted where they apply.
+has to go and read them there. **As of** ingestion `main` at `e38d3ba`, 2026-12-30.
+Sections 0001 to 0011, 0013, 0018, 0020, 0022 and 0023 were written from the records
+of 2026-10-28, which have not changed in substance since. The rest were brought up to
+date.
 
 **Every ADR number here is ingestion's.** This repository's `docs/adr/` is
 numbered separately, so "0003" names a different decision in each. Full records:
 <https://github.com/1dardo1/devtools-rag-ingestion/tree/main/docs/adr>.
 
-**Not repeated here:** the event's fields, the envelope's columns, the delivery
+**Not repeated here:** the events' fields, the envelope's columns, the delivery
 guarantees and Phase 3's seven questions, all in
 [`EVENT-INVENTORY.md`](EVENT-INVENTORY.md).
 
@@ -25,7 +23,7 @@ ingestion-only, summarised so a reader knows it exists.
 
 ---
 
-## The 25 records
+## The 33 records
 
 | ADR | Title | Binds contracts |
 |---|---|---|
@@ -54,6 +52,14 @@ ingestion-only, summarised so a reader knows it exists.
 | 0023 | The README shows the API, and a guard holds it | no |
 | 0024 | Coverage is measured in CI, and it has a floor | toolchain |
 | 0025 | The public deployment: Render for compute, Neon for PostgreSQL | **directly** |
+| 0026 | The outbox payload is built by the contracts package | **directly** |
+| 0027 | The relay runs as a scheduled command, and its silence is measured by backlog age | **directly** |
+| 0028 | The relay publishes then marks each batch inside one locked transaction | **directly** |
+| 0029 | The Redis stream is bounded by an approximate count of 100000 messages | **directly** |
+| 0030 | The relay uses redis-py, the synchronous client, to talk to Redis | no |
+| 0031 | Published outbox rows are deleted after 30 days, by a separate command (**proposed**) | **directly** |
+| 0032 | Indexing reports are recorded through a narrow port that locks the document | **directly** |
+| 0033 | Creating anything needs a key; reading stays public | no |
 
 ---
 
@@ -132,8 +138,7 @@ own frontend, so that independence is a real requirement; and hatchling
 the fakes match; a bare `# type: ignore` is an error. Rejected: `--strict` alone
 with `ignore_missing_imports = true`; leaving `tests/` unchecked. Negatives:
 slower test writing; noisy error codes; overrides route around it unseen.
-**Discrepancy (minor, corrected by ingestion #48):** `pyproject.toml` also sets
-`mypy_path = "src"`, which the ADR's block left out. **For contracts:** 0017 rejected **`plugins = ["pydantic.mypy"]`
+**For contracts:** 0017 rejected **`plugins = ["pydantic.mypy"]`
 on evidence** — with it, mypy stopped reporting a wrong argument type to a model
 constructor (`CreateCollectionRequest(name=123)`).
 
@@ -211,9 +216,8 @@ moving "what is announced" into infrastructure "when Phase 3 puts the schema in
 the contracts repository". **Negatives.** A clock injected into every
 time-recording use case; the timezone check duplicated. **Status transitions
 carry no time**: `start_processing`, `mark_indexed` and `mark_failed` record
-that a document moved, not when — "the first thing to revisit when 4.3 exists",
-and relevant if an indexing-result event is designed (inventory gap 4.2). The
-serialised format is settled by 0014 and 0017; see inventory question 5.
+that a document moved, not when, and the result events carry no time either
+(contracts ADR 0012). The serialised format is the contract's: UTC with `Z` (0026).
 
 ## 0010. Reach PostgreSQL with psycopg 3 and hand-written SQL, migrate with Alembic
 
@@ -229,8 +233,8 @@ transitively through Alembic.
 
 **Binds contracts:** toolchain — most likely rejected; nothing here needs one.
 
-`testcontainers[postgres]` in the `dev` group, a container per test on a random
-port; **the `redis` extra belongs with 4.3**. Container tests are marked, with
+`testcontainers[postgres,redis]` in the `dev` group, a container per test on a random
+port. Container tests are marked, with
 `addopts = "--strict-markers"` and `markers = ["integration: starts a real
 container; needs a Docker daemon"]`, so a mistyped marker fails collection.
 Rejected: a CI service container plus compose (two definitions); a
@@ -257,13 +261,12 @@ published_at timestamptz,
 ```
 
 **Envelope, not payload.** The schema commits to the envelope and leaves the
-payload opaque, because "Phase 3 fixes the published payload in
-`devtools-rag-contracts`". The partial index holds only the backlog. Rejected:
+payload opaque, because the published payload is fixed in
+`devtools-rag-contracts`. The partial index holds only the backlog. Rejected:
 deleting a row once published (loses the audit trail); a UUID key (no order, and
 the relay publishes oldest-first); `json` or `text` (`jsonb` guarantees valid
 JSON); **a foreign key to `documents`** — the outbox is event-type-agnostic and
-must not be tied to the lifetime of what it records. (The non-blank `event_type`
-check is in the code, not in the ADR.)
+must not be tied to the lifetime of what it records.
 
 **Deduplication** is a partial unique index,
 `documents_live_content_is_unique_per_collection ON documents (collection_id,
@@ -276,16 +279,15 @@ Status is `text` with `CHECK (status IN ('pending', 'processing', 'indexed',
 
 **`doc_type` is deliberately not constrained** — each addition would be a
 migration and nothing branches on it, so an unknown value fails on read through
-`DocType`. **Discrepancy (corrected by ingestion #48):** the ADR said it "has
-twenty-six members"; `domain/doc_type.py` has **25** (inventory §1.3).
+`DocType`. The enum has 25 values (inventory §1.3).
 
 Also: content as `bytea`; no `DEFAULT now()` anywhere (it would read a clock
 behind the domain's back, against 0009); **`timestamptz`, never `timestamp`**.
 
-**Negatives that bind Phase 3.** **"The outbox orders by assignment, not by
-commit"**, so "strict global ordering is not a guarantee this schema makes, and
-4.3 should not assume one". And **"the payload column exists before its contents
-are agreed"**: nothing in ingestion can validate the `jsonb`.
+**Negative that binds the contract.** **"The outbox orders by assignment, not by
+commit"**, so "strict global ordering is not a guarantee this schema makes". The
+`jsonb` column itself checks nothing; since 0026 the publisher validates the payload
+before writing it.
 
 ## 0013. The PostgreSQL repositories take a connection and never commit
 
@@ -312,81 +314,58 @@ second connection that nothing survived; one added `commit()` fails it.
 - Pooling is nobody's job; mypy cannot see the row-to-entity mapping.
 - **A lost race is a driver error.** Two concurrent submissions of one content
   can both pass the existence check; the partial index then raises
-  `UniqueViolation`. Translating it was left for later; on 2026-10-28 nothing in
+  `UniqueViolation`. Translating it was left for later; on 2026-12-30 nothing in
   `src/` does, so from the code the caller appears to get a `500`. Either way
   **the losing transaction rolls back and writes no event**.
 
 ## 0014. The outbox row, its payload, and who owns the contract
 
-**Binds contracts:** directly — the most important record for Phase 3.
+**Binds contracts:** directly. It explains the outbox; 0026 replaced its hand-written
+payload.
 
-The build plan reads `U41 --> U42 --> U43` and `EXT3 --> U43`: **only the relay
-waits on Phase 3**, because only the relay puts a message on the wire.
-
-- `PostgresOutboxEventPublisher` takes a connection, never commits, and runs
-  `INSERT INTO outbox (event_type, payload, occurred_at) VALUES (%s, %s, %s)`;
-  `published_at` is left out, not set to `NULL`.
+- `PostgresOutboxEventPublisher` takes a connection, never commits, and inserts
+  `event_type`, `payload` and `occurred_at`; `published_at` is left out, not set to
+  `NULL`.
 - **`publish` must never contact a broker**, "because a socket cannot be rolled
   back".
-- **`_EVENT_TYPE = "DocumentIngested"`**, never `type(event).__name__`: a class
-  rename is a refactor, a rename on the wire is a breaking change.
-- **The payload is the event's five fields under the domain's names**, UUIDs as
-  strings, `occurred_at` via `.isoformat()` (inventory §1.1); explicit because
-  psycopg's `Jsonb` refuses a raw `UUID` or `datetime`.
+- **`event_type` is a constant**, never `type(event).__name__`: a class rename is a
+  refactor, a rename on the wire is a breaking change. The constant is now this
+  package's `EVENT_TYPE`.
 - **`occurred_at` is stored twice**, column and payload, from one value in one
   `INSERT`.
-- **"Phase 3 owns the contract — versioning, a formal schema, any renaming — and
-  `_as_payload` is the single function it changes."**
+- **The contracts repository owns the contract**: versioning, the formal schema, any
+  renaming.
 
-**Rejected.** Inventing a wire format now (version envelope, `type`/`data`
-split, renamed keys): a second shape, guessed in the repository that does not
-own it. Waiting for Phase 3: contradicts the build plan. **`occurred_at` as a
-column only, merged in by the relay: it would make the relay decide the
-message's shape** — "The relay should be a dumb pipe — read a row, send its
-payload, mark it sent — because a pipe that assembles messages is a second place
-the contract lives." Payload only: the envelope loses a typed `timestamptz`. A
-unit of work: connection injection already gives one transaction.
+**Rejected.** Inventing a wire format in ingestion; waiting for Phase 3;
+**`occurred_at` as a column only, merged in by the relay**: "The relay should be a
+dumb pipe — read a row, send its payload, mark it sent — because a pipe that
+assembles messages is a second place the contract lives."
 
 **Proof.** `TestTheDocumentAndItsOutboxRowAreAtomic` runs the real
 `IngestDocument` on three adapters sharing one connection: one commit makes both
 rows durable; a rollback or a real `UniqueViolation` loses both.
 
-**Negatives.**
-
-- The invariant is only as strong as 0017's wiring; no type protects it.
-- **"The window closes when 4.3 ships."** "If Phase 3 is still outstanding when
-  4.3 is built, that ordering is the thing to revisit, not this shape."
-- **"Was this document announced?" is not cheap**: no `document_id` column, so it
-  takes `payload->>'document_id'` unindexed; such a column is "the obvious thing
-  to add if operational reality disagrees".
-- **`jsonb` normalises key order**; it matters only if a payload is ever signed.
-
-**For Phase 3.** Since the relay should publish the stored payload unreshaped,
-`event_type` and any version must either enter the payload via `_as_payload` or
-travel from envelope columns — inventory question 4.
+**Negatives.** The invariant is only as strong as 0017's wiring. "Was this document
+announced?" takes `payload->>'document_id'`, unindexed. `jsonb` normalises key order,
+which matters only if a payload is ever signed. Rows written before 0026 carry the old
+shape: no `schema_version`, and `+00:00`.
 
 ## 0015. The HTTP layer: FastAPI, base64 content, and per-request use cases
 
 **Binds contracts:** no — the HTTP API is ingestion's own (`CLAUDE.md`).
 
 `POST /collections` → `201`; `POST /collections/{collection_id}/documents` →
-`202`, never `201`; `GET /documents/{document_id}` → `200`/`404`; content base64
-in JSON; refusals `{"code", "detail"}`. Two points touch this repository: the
-status response carries no content, so **nothing serves the
-fetch-by-`document_id` the event relies on** (inventory gap 4.1); and Pydantic
-writes `ingested_at` with `Z` where the outbox writes `+00:00` (question 5).
-
-**Changed by ingestion #47.** Every refusal now answers `{"code", "detail"}`,
-including an unknown document (`document_not_found`) and FastAPI's own validation
-failures (`invalid_request`, whose `detail` never echoes the input). The record's
-reason for rejecting RFC 9457 — that FastAPI's validation errors would leave two
-shapes — no longer holds as stated, and 0015 now says so; the choice stands
-because `{"code", "detail"}` is the shape already published.
+`202`, never `201`; `GET /documents/{document_id}` → `200`/`404`; `GET
+/outbox/backlog` → `200` whatever the number (0027). Content arrives base64 in JSON.
+The route that serves content, `GET /documents/{document_id}/content`, is contracts
+ADR 0010. Every refusal answers `{"code", "detail"}`, FastAPI's validation failures
+included, whose `detail` never echoes the input. RFC 9457 was rejected; what is left
+of the reason is that this shape is already published. The write key is 0033.
 
 ## 0016. Structured logging on the standard library
 
-**Binds contracts:** directly — it holds the relay-silence decision due before
-4.3, the moment the contract goes live.
+**Binds contracts:** directly — it raised the question of the relay's silence, which
+0027 answers.
 
 **Decided: the mechanism only.** Standard-library `logging` with a JSON formatter
 in `rag_ingestion/observability.py`; one object per line on stdout; caller
@@ -394,21 +373,12 @@ in `rag_ingestion/observability.py`; one object per line on stdout; caller
 same envelope-and-payload split the outbox uses"). Envelope keys in code:
 `timestamp`, `level`, `logger`, `message`, and `exception`, `stack`,
 `request_id` when present. `configure` uses `force=True` and
-`json.dumps(default=repr)`. Rejected: `structlog`; `loguru`; OpenTelemetry
-(revisit at Phase 9, "once there are two services talking to each other").
+`json.dumps(default=repr)`. Rejected: `structlog`; `loguru`; OpenTelemetry.
 
-**The open half.** "A relay that has crashed writes nothing. A relay with an
-empty outbox also writes nothing." Something must speak when there is nothing to
-say. **"Due before 4.3."** One option is recorded as a proposal, not a decision:
-the API reports **the age of the oldest unpublished outbox row** — the relay's
-liveness measured through the database both processes share. Still open on
-2026-10-28, so 4.3 is blocked twice: on Phase 3 here, and on this. Other
-negatives: nothing redacts secrets; `default=repr` is lossy.
-
-**Discrepancy (corrected by ingestion #48).** The ADR said "there is no request
-or correlation identifier". 0017 added one — `api/request_id.py` mints a `uuid4`,
-returns it as `X-Request-Id`, and the formatter puts `request_id` in the envelope
-— and 0016 now says so.
+**The other half.** "A relay that has crashed writes nothing. A relay with an
+empty outbox also writes nothing." This record proposed reading the age of the oldest
+unpublished row, and **0027 decided it**. Other negatives: nothing redacts secrets;
+`default=repr` is lossy.
 
 ## 0017. The composition root
 
@@ -417,16 +387,18 @@ chooses the clock behind `occurred_at`.
 
 **Decided.**
 
-- `Settings` (`pydantic-settings`, `extra="forbid"`): `database_url`,
-  `log_level`, `max_body_bytes`.
+- `Settings` (`pydantic-settings`, `extra="forbid"`) holds all configuration.
 - `transaction_per_request(database_url)` is the **entire** transaction boundary:
   `psycopg.connect`, `yield`, `commit()`; `rollback()` on an exception; `close()`
   in `finally`. Typed `Generator`, since FastAPI throws into a `yield` dependency.
 - `build(settings=None)` configures logging, adds the request-id middleware and
-  overrides the providers. **All three adapters share one per-request
-  connection**, because FastAPI caches `unit_of_work` per request.
+  overrides the providers. **The three adapters of an ingestion share one
+  per-request connection**, because FastAPI caches `unit_of_work` per request.
+- **The commit runs before the response is sent**: every provider declares
+  `Depends(unit_of_work, scope="function")`. Under FastAPI's default scope a failed
+  commit had already been answered `201` or `202`.
 - **`SystemClock` returns `datetime.now(UTC)`**, so every `occurred_at` is UTC
-  and serialises with `+00:00`.
+  already.
 - **`DATABASE_URL` is a plain libpq URL**; `env.py` adds the
   `postgresql+psycopg://` prefix, which `psycopg.connect` rejects.
 
@@ -434,7 +406,7 @@ chooses the clock behind `occurred_at`.
 closure in `build` (tests cannot reach it); honouring an inbound `X-Request-Id`
 (attacker-chosen text in every log line); `plugins = ["pydantic.mypy"]`.
 **Proof and negatives.** An HTTP post produces the document and its outbox row,
-`published_at` null (the Redis half is 4.3).
+`published_at` null until the relay sends it.
 **Every domain refusal is raised before the first write**, so refusal tests do
 not exercise the rollback; `TestTheTransactionBoundaryItself` drives the
 generator directly. No connection pool; a forgotten override is a runtime `500`.
@@ -454,13 +426,11 @@ the event not carrying content.
 
 Two stages on `python:3.14-slim`, `uv` (CI's pin) only in the build stage, `uv
 sync --locked --no-dev`, non-root, one uvicorn worker, **no migrations at
-start**; uvicorn's loggers are reclaimed so all output is JSON on stdout. Its
+start**; uvicorn's loggers are reclaimed so all output is JSON on stdout. Since 0026
+the build stage also installs `git`, to fetch this package. Its
 `LICENSE` lesson — "every path `pyproject.toml` points at has to be in the
-image" — applies to any hatchling build. **Discrepancy (minor, corrected by
-ingestion #48):** `uvicorn[standard]` was rejected partly to keep `python-dotenv`
-out as "a second configuration mechanism", but `pydantic-settings` 2.15.0 depends
-on it (`uv.lock`) and `Settings` sets `env_file=".env"`, so it is installed
-anyway. The ADR now withdraws that reason and keeps the decision.
+image" — applies to any hatchling build. `uvicorn[standard]` was rejected as six
+packages for an optimization nobody has measured.
 
 ## 0020. The image is built and started in CI
 
@@ -474,10 +444,11 @@ pointing at nothing, poll `/openapi.json`. Allowed under 0008's rule (no shared
 
 **Binds contracts:** no.
 
-`compose.yaml`: `postgres:16`, a one-shot `migrate`, `app`; trust authentication
-on `127.0.0.1`; a CI job posts a document through it. **No Redis and no relay** —
-"a Redis nothing reads from passes its health check while making the outbox look
-drained". Both come with 4.3.
+`compose.yaml`: `postgres:16`, a one-shot `migrate`, `app`, `redis:7` and the `relay`
+in `--loop` mode; no passwords, ports on `127.0.0.1`. Redis and the relay arrived
+together, because "a Redis nothing reads from passes its health check while making the
+outbox look drained". CI posts a document, waits for the backlog to reach 0 and checks
+that the stream entry has exactly `event_type` and `payload`.
 
 ## 0022. Secrets live in the environment, and a guard says so
 
@@ -518,46 +489,140 @@ everywhere.
 
 ## 0025. The public deployment: Render for compute, Neon for PostgreSQL
 
-**Binds contracts:** directly — on the relay's platform, which decides where and
-when the contract first goes live.
+**Binds contracts:** directly. Retrieval fetches content from this deployment.
 
 **Decided.** Render's free web service runs the image from `render.yaml`
 (`PORT=8000`, `autoDeployTrigger: checksPass`, health check `/openapi.json`);
-Neon's free PostgreSQL (0.5 GB) via its **direct** URL, not PgBouncer; both in
+Neon's free PostgreSQL via its **direct** URL, not PgBouncer; both in
 Frankfurt; `DATABASE_URL` set in Render's dashboard (`sync: false`). Migrations
 run from `.github/workflows/migrate.yml` (`workflow_dispatch`, `main` only,
-`production` Environment, never concurrent, no downgrade). **7.2 is not done**
-until the README's three requests succeed against the public URL. Rejected:
-Fly.io (no free allowance, though it "fits this architecture better"); Cloudflare
-(cannot run synchronous psycopg); Render's PostgreSQL (deleted after 30 days);
-dashboard-only configuration; migrating on merge or via `preDeployCommand`.
+`production` Environment, never concurrent, no downgrade). **Done on 2026-11-21**,
+when the README's three requests succeeded against the public URL. Rejected:
+Fly.io (no free allowance); Cloudflare (cannot run synchronous psycopg); Render's
+PostgreSQL (deleted after 30 days); dashboard-only configuration; migrating on merge
+or via `preDeployCommand`.
 
-**Negatives that reach this repository.**
+**Negatives that reach this repository.** Two cold starts in a row, so a content fetch
+can take close to a minute. Render's free plan has no background workers, which 0027
+answers. The health check is blind to a wrong `DATABASE_URL`. Writes need a key only
+once it is set (0033).
 
-- **"The relay will not fit."** Render's free plan covers web services only.
-  **"So 4.3 reopens the platform question, and Fly.io may win it then."** The
-  first publication of `DocumentIngested` waits on a platform decision.
-- An unauthenticated public write endpoint until Phase 13, bounded by Neon's
-  0.5 GB; events from anonymous callers look like any others.
-- **The secret scanner is deferred again** until "the first credential of a
-  shape the guard does not know, an LLM API key in the retrieval service being
-  the likeliest". Also: two cold starts in a row; a health check blind to a
-  wrong `DATABASE_URL`.
+## 0026. The outbox payload is built by the contracts package
+
+**Binds contracts:** directly. It is how the producer uses this package.
+
+`_as_payload` builds `rag_contracts.events.DocumentIngested` and stores
+`model_dump(mode="json")`. **An event the contract refuses rolls the document back with
+it.** The payload gained `schema_version: 1`, and `occurred_at` became UTC with `Z`.
+The package is a Git dependency pinned by tag (`v0.4.0` today) and is imported only
+under `infrastructure/`, never in the domain. Rejected: a hand-written dict plus a
+compatibility test; copying the schema; pinning by commit.
+
+**The contract must never be stricter than the domain.** Review found it refusing
+three `source_url` values the domain accepts, each a permanent `500`, so the contract
+was loosened. **Negatives:** the metadata rules exist twice, tied only by a test; an
+outage of GitHub or a deleted tag breaks ingestion's build.
+
+## 0027. The relay runs as a scheduled command, and its silence is measured by backlog age
+
+**Binds contracts:** directly. It decides when events reach the stream.
+
+`python -m rag_ingestion.relay` has two modes: `--once`, from a GitHub Actions
+workflow scheduled every 15 minutes, and `--loop`, for compose or a future always-on
+host. The broker is Upstash's free plan. Every 5 minutes was rejected because it would
+keep Neon awake for about 180 compute hours a month, by estimate, against 100 free
+ones. A paid Render worker is the simpler answer, rejected only by the no-payment
+rule.
+
+**Silence is read three ways:** `GET /outbox/backlog`, one JSON log line per run, and
+a non-zero exit when the oldest unpublished event is older than 30 minutes.
+
+**Negatives.** GitHub does not guarantee schedules, and disables them after 60 days
+without repository activity; if it stops running the workflow, no run fails. The free
+Redis has no replication and is deleted after about 30 idle days. A watchdog workflow
+writes a test key twice a week; whether that counts as activity is not confirmed.
+
+## 0028. The relay publishes then marks each batch inside one locked transaction
+
+**Binds contracts:** directly. It is where at-least-once comes from.
+
+Per batch of up to 100 rows: claim them in `outbox_id` order with `FOR UPDATE SKIP
+LOCKED`, `XADD` each, set `published_at` from the `Clock`, commit. A failed send is
+retried after 1, 2 and 4 seconds; then the batch rolls back and the run fails.
+Rejected: marking before publishing (loses events); an advisory lock; a dead-letter
+table, for now.
+
+**Negatives.** A crash or a failure half way through sends rows again. **One row that
+can never be sent blocks everything behind it** until a person fixes it. There is no
+order across batches.
+
+## 0029. The Redis stream is bounded by an approximate count of 100000 messages
+
+**Binds contracts:** directly. A consumer can lose events to it.
+
+Every `XADD` to `documents.events` passes `MAXLEN ~ 100000`. Rejected: trimming by age
+(it needs an outage window nobody has stated); no bound (writes fail once the plan's
+250 MB are full). **Negatives:** entries are trimmed whether or not they were read, and
+nothing reports it; the number rests on an estimate of 1 KB an event.
+
+## 0030. The relay uses redis-py, the synchronous client, to talk to Redis
+
+**Binds contracts:** no.
+
+`redis-py` over `rediss://`, imported only by the Redis adapters. Rejected: writing the
+protocol by hand; Upstash's REST API, which ties the adapter to one vendor.
+
+## 0031. Published outbox rows are deleted after 30 days, by a separate command
+
+**Binds contracts:** directly, if accepted. **Proposed, and not built.** Accepted in
+principle: deleting published rows, the 30 days and a separate command.
+
+An unpublished row would never be deleted, so the check that contracts ADR 0008 asks
+for before removing an old schema class, that no unpublished row carries it, still
+works. **Negative:** an event older than 30 days could no longer be sent again.
+
+## 0032. Indexing reports are recorded through a narrow port that locks the document
+
+**Binds contracts:** directly. It is the consumer of `DocumentIndexed` and
+`DocumentIndexingFailed`.
+
+`python -m rag_ingestion.indexing_consumer --once` reads `documents.indexing` with the
+group `ingestion`: first what earlier runs left pending, then what is new. Per batch it
+locks each document, applies the reports in `document_id` order, commits, and only then
+acknowledges.
+
+- A repeat changes nothing, the first of two different reports wins, and an unknown
+  document or `event_type` is acknowledged and logged.
+- **An entry that cannot be decoded is left pending and fails every run** until a
+  person deals with it.
+- The `reason` is logged, not stored.
+
+It runs as the second step of the relay workflow. Rejected: a wider
+`DocumentRepository`; one conditional `UPDATE`, which would put the legal transitions
+in SQL. **Negative:** there is no alarm, so a consumer that never runs goes unnoticed.
+
+## 0033. Creating anything needs a key; reading stays public
+
+**Binds contracts:** no. The HTTP API is ingestion's own.
+
+Both `POST` routes need `X-API-Key` equal to `WRITE_API_KEY`, compared in constant
+time, or answer `401 invalid_api_key`. Reads stay public, which contracts ADR 0010
+relies on. Rejected: an allow-list of collections in retrieval; accounts or OAuth; a
+key on reads; refusing to start without one. **Negatives:** with no key set, writes are
+open and only a log line says so; there is one key for every writer; nothing limits
+guesses.
 
 ---
 
-## Discrepancies found
+## Records that lag the code
 
-All five were corrected in ingestion by #48, merged 2026-10-28. Kept here so a
-reader of an older copy of those ADRs knows what changed.
+Found on 2026-12-30, for ingestion to correct:
 
-| ADR | Claim | Code on 2026-10-28 | Status |
-|---|---|---|---|
-| 0012 | `doc_type` "has twenty-six members" | `domain/doc_type.py` has 25 | Corrected |
-| 0016 | "there is no request or correlation identifier" | Added by 0017 (`request_id` in the log envelope, `X-Request-Id`) | Corrected |
-| 0005 | The configuration block shown | `pyproject.toml` also sets `mypy_path = "src"` | Corrected |
-| 0019 | Rejecting `uvicorn[standard]` keeps `python-dotenv` out | `pydantic-settings` depends on it; `Settings` reads `env_file=".env"` | Corrected |
-| 0012 | The outbox's constraints | Code also has `CHECK (event_type <> '')` — an omission, not a contradiction | Corrected |
+| ADR | It says | The code |
+|---|---|---|
+| 0026 | The relay has not shipped, so changing the payload is still free | The relay publishes |
+| 0027 | The schedule is `3-59/15 * * * *` | `relay.yml` has `4-59/15 * * * *` |
+| 0032 | The workflow step is not built yet, and nothing runs the command on a schedule | It is the second step of `relay.yml` |
 
-Not a discrepancy, but open: 0013 left the translation of a lost-race
-`UniqueViolation` for later, and on 2026-10-28 nothing in `src/` translates it.
+Also open: 0013 left the translation of a lost-race `UniqueViolation` for later, and
+nothing in `src/` translates it.
