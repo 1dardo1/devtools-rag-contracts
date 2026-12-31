@@ -1,13 +1,13 @@
 # 1. Record the system's architecture decisions here
 
 - **Status:** Accepted
-- **Last revised:** 2026-10-28
+- **Last revised:** 2026-12-31
 
 ## Context
 
 The ingestion service has recorded its decisions since its first commit, under
 the rules of its own ADR 0001. Those rules were written for one repository, and
-the system now has two, with a third to come. Some decisions belong to none of
+the system had two, with a third to come. Some decisions belong to none of
 them alone: where the service boundary runs, what crosses it, how it crosses,
 and what the documents are. `ARCHITECTURE.md` §4 principle 9 names three of
 them — "service split, broker choice, outbox over direct call" — as needing an
@@ -77,7 +77,7 @@ carries **`Last revised`**: the day its contents were last known to be true.
 
 **Positive.** The decisions that every repository inherits have one place to be
 read, argued with and corrected. The ingestion README's link to ADR 0005
-resolves. A retrieval service, when it exists, starts with its boundary already
+resolves. The retrieval service started with its boundary already
 written down rather than spread across another service's records.
 
 **Negative: ADRs 0002 to 0005 are written after the fact.** Each was decided

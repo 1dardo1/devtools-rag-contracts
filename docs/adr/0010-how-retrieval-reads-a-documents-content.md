@@ -1,18 +1,21 @@
 # 10. How the retrieval service reads a document's content
 
 - **Status:** Accepted
-- **Last revised:** 2026-12-12
+- **Last revised:** 2026-12-31
 
 ## Context
 
 `DocumentIngested` announces a document and leaves its bytes out on purpose
 (contracts ADR 0004, `docs/EVENT-INVENTORY.md` §1.5). Its docstring says a consumer
-fetches the bytes by `document_id`, and today nothing can serve them: `GET
+fetches the bytes by `document_id`, and nothing could serve them: `GET
 /documents/{document_id}` returns the id, the collection, the status and the
 ingestion instant, no content, and the only copy of the bytes is `documents.content`
 in ingestion's PostgreSQL. This is the first of the two gaps `docs/EVENT-INVENTORY.md`
-§4 names (§4.1). Retrieval cannot consume anything until it is closed, and a boundary
+§4 names (§4.1). Retrieval could not consume anything until it was closed, and a boundary
 between two services is an ADR trigger (`docs/COLLABORATION.md` §8).
+
+**It is built** (2026-12-31): the route is deployed, and retrieval's consumer has
+indexed 39 pages through it.
 
 `docs/proposals/content-fetch.md` compared five ways and recommended one. Carlos
 accepted its recommendation on 2026-12-12, with the sub-decisions below. This record
@@ -65,7 +68,7 @@ event's `content_hash`.
    whatever its `status`. A document is never updated after it is stored, so two reads
    of one `document_id` return the same bytes, which is what makes repeating the
    fetch safe under at-least-once delivery. The read changes nothing.
-3. **No authentication now.** The route is as open as the rest of the API until
+3. **No authentication now.** The route is as open as the API's other reads until
    Phase 13. This is recorded as a cost below, not as a property.
 4. **The route's contract lives in this record, and its OpenAPI lives in ingestion.**
    There is **no constant, model or schema for it in `rag_contracts`**, **no change
@@ -73,7 +76,7 @@ event's `content_hash`.
    five fields and `schema_version` 1, and ingestion does not move its pin.
 5. **Retrieval's failure handling is a recommendation to Phase 9, not decided
    here.** Retry and error handling is retrieval's to decide (`docs/COLLABORATION.md`
-   §4). What the failure modes imply:
+   §4), and its own ADR 0010 now does. What the failure modes imply:
    - retry with backoff on a timeout, a connection failure or a `5xx`, since the
      first request after an idle period can take close to a minute;
    - `404 document_not_found` is permanent: acknowledge it and log it with the
@@ -97,29 +100,23 @@ write path, moved to a read path that can wait, and it is accepted on purpose.
 
 **Negative: a second public, unauthenticated route until Phase 13.** Anyone who knows
 a `document_id` can read the document. The id is a random UUID minted by ingestion and
-the corpus is public documentation, but anyone may also submit anything, and the route
-offers anyone a way to spend bandwidth on a free plan (limits unresearched). A
-shared-secret header would be the first credential of a new shape, which is when
-ingestion ADR 0022 says its secret scanner must be revisited.
+the corpus is public documentation, and submitting needs a key since 2026-12-30
+(ingestion ADR 0033), but the route offers anyone a way to spend bandwidth on a free
+plan (limits unresearched).
 
-**Negative: ingestion needs a new route, a use case and a read on its document
-repository port.** That is a port change, which still needs Carlos's approval in
-ingestion's own proposal. This record does not approve it, and no code follows from
-it here.
+**Negative: ingestion needed a new route, a use case and a port.** Carlos approved
+them in ingestion's own proposal, and they are built: `GetDocumentContent` and a port
+of its own, `DocumentContentReader`. No code followed from this record here.
 
 **Negative: only half of the interface is versioned.** Event schemas live in one place
 (principle 6) and have a compatibility policy (ADR 0008). This route's behaviour, that
 the bytes hash to `content_hash`, has no equivalent guard. It relies on a test in
 ingestion asserting exactly that and on retrieval's check at runtime.
 
-**Negative: retrieval's repository contradicts this decision today.**
-`docs/proposals/toolchain-scaffold.md` in `devtools-rag-retrieval` says retrieval must
-not call ingestion's HTTP API. It has to be corrected in a retrieval pull request. That
-repository is not edited here.
-
-**Stale snapshots, corrected later.** `docs/INGESTION-AT-A-GLANCE.md` §3.1 and
-`docs/EVENT-INVENTORY.md` §4.1 describe ingestion without the route and stay true until
-ingestion ships it. They are corrected in that ingestion pull request, not now.
+**Other documents, since corrected.** `docs/proposals/toolchain-scaffold.md` in
+`devtools-rag-retrieval` said retrieval must not call ingestion's HTTP API, and now
+carries a note that this route is the one exception. `docs/INGESTION-AT-A-GLANCE.md`
+§3.1 and `docs/EVENT-INVENTORY.md` §4.1 describe the route.
 
 **Not decided here:** caching of fetched content, streaming or range requests,
 authentication and rate limiting (Phase 13), a health endpoint, and any way to

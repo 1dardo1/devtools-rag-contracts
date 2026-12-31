@@ -95,7 +95,7 @@ source; read it before arguing with it.
   `rag_contracts.events.DocumentIngested` (its ADR 0026).
 
 **The window for changing that shape for free has closed: ingestion's relay (4.3)
-has shipped** and is scheduled every 15 minutes. Every change is now a change to
+has shipped** and runs about every 30 minutes. Every change is now a change to
 something already published.
 
 ## Rules specific to this repository
@@ -131,7 +131,7 @@ something already published.
 ## Current phase
 
 **Phase 3 is done, and both services run on this package.** Released: `v0.4.0`, which
-both pin. Checked on 2026-12-30.
+both pin. Checked on 2026-12-31.
 
 - **Three events are defined** in `rag_contracts.events`: `DocumentIngested` (ADR
   0007), and `DocumentIndexed` and `DocumentIndexingFailed` (ADR 0012).
@@ -143,8 +143,9 @@ both pin. Checked on 2026-12-30.
 - **Both services are public**, with 39 pages indexed:
   <https://devtools-rag-ingestion.onrender.com> and
   <https://devtools-rag-retrieval.onrender.com>.
-- **How the background jobs start:** ingestion's relay workflow is scheduled every 15
-  minutes, which GitHub does not guarantee. Retrieval's consumer is started by hand.
+- **How the background jobs start:** a Cloudflare Worker starts ingestion's relay
+  workflow every 30 minutes, with GitHub's own schedule as a fallback (its ADR 0027).
+  Retrieval's consumer is started by hand.
 - **Never pin `v0.2.0`**: it has no `py.typed`, and its `source_url` pattern was
   stricter than ingestion's rule (ADR 0007). `v0.3.0` is valid, without the result
   events. CI's wheel step checks for `py.typed`.

@@ -1,7 +1,7 @@
 # 2. Split the system into two services and a contracts package
 
 - **Status:** Accepted
-- **Last revised:** 2026-10-28
+- **Last revised:** 2026-12-31
 
 ## Context
 
@@ -48,7 +48,7 @@ Three repositories:
   announces each accepted document through a transactional outbox. It knows
   nothing about embeddings, chunking or vector stores.
 - **The retrieval service**: FastAPI, Qdrant and an LLM. Consumes the
-  announcements, chunks, embeds, indexes, and answers queries. Not yet created.
+  announcements, chunks, embeds, indexes, and answers queries.
 - **The contracts package** (`devtools-rag-contracts`, import root
   `rag_contracts` per ingestion ADR 0003): Pydantic v2 schemas for every
   published event, semantically versioned, consumed by both services as a
@@ -76,23 +76,23 @@ edit here is not finished until both consumers have been considered, a new
 version tagged, and each service's pin moved. A single service would make the
 same change in one pull request.
 
-**Negative: the order of the repositories is now a dependency between them.**
-Ingestion is ahead of this package and already writes `DocumentIngested` to its
-outbox, so Phase 3 inherits a shape rather than choosing one
-(`docs/EVENT-INVENTORY.md`). Meanwhile ingestion's relay (its unit 4.3) cannot
-be built until Phase 3 exists, and this repository's own toolchain scaffold,
-which Phase 3 needs first, has not been scheduled (ingestion
-`OPEN-DECISIONS.md` §6).
+**Negative: the order of the repositories was a dependency between them.**
+Ingestion was ahead of this package and already wrote `DocumentIngested` to its
+outbox, so Phase 3 inherited a shape rather than choosing one
+(`docs/EVENT-INVENTORY.md`). Meanwhile ingestion's relay (its unit 4.3) could not
+be built until Phase 3 existed, and Phase 3 needed this repository's own toolchain
+scaffold first (contracts ADR 0006). All three are built now.
 
-**Negative: the split exposes contracts nobody has drawn yet.** The event does
-not carry the document's content, and no endpoint returns it, so the consumer
-has no way to read what it is told to index. And nothing reports indexing back,
-so ingestion's document status never leaves `pending`. Both are recorded as
-gaps in `docs/EVENT-INVENTORY.md` §4, and both exist only because the work is
-split across a boundary.
+**Negative: the split exposed contracts nobody had drawn.** The event does
+not carry the document's content, and no endpoint returned it, so the consumer
+had no way to read what it was told to index. And nothing reported indexing back,
+so ingestion's document status never left `pending`. Both are recorded as
+gaps in `docs/EVENT-INVENTORY.md` §4, and both existed only because the work is
+split across a boundary. Contracts ADR 0010 closed the first, and contracts ADRs
+0011 and 0012 the second.
 
 **Negative: the gate makes progress visible but serial.** `ARCHITECTURE.md`
 accepts that "two half-finished repositories are worth less than one finished
 one"; the price is that nothing on the retrieval side, including the
-evaluation that §1.1 calls the most valuable part of the system, can start
-until ingestion is publicly deployed.
+evaluation that §1.1 calls the most valuable part of the system, could start
+until ingestion was publicly deployed, on 2026-11-21.

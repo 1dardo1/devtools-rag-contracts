@@ -10,7 +10,7 @@ delivery guarantees are in [`EVENT-INVENTORY.md`](EVENT-INVENTORY.md), and are n
 repeated here.
 
 **Snapshot** of [`devtools-rag-ingestion`](https://github.com/1dardo1/devtools-rag-ingestion)
-`main` at `e38d3ba`, 2026-12-30. Paths are relative to that repository's root;
+`main` at `d245a55`, 2026-12-31. Paths are relative to that repository's root;
 ADR numbers are its own unless stated. If its code changes, this file is wrong
 until corrected.
 
@@ -178,6 +178,7 @@ The others, each narrow because it has one client:
 | `EventBacklog` | `GET /outbox/backlog` and the relay | `PostgresEventBacklog` |
 | `Outbox` | The relay: claim rows, mark them published | `PostgresOutbox` |
 | `EventBroker` | The relay: send one row | `RedisEventBroker` |
+| `OutboxRetention` | The outbox cleanup: delete old published rows | `PostgresOutboxRetention` |
 | `IndexingResultStream` | The indexing consumer: read reports, acknowledge | `RedisIndexingResultStream` |
 | `DocumentStatusRecorder` | The indexing consumer: lock a document, save its status | `PostgresDocumentStatusRecorder` |
 
@@ -346,9 +347,9 @@ What a consumer should know about it (ADR 0012):
 - **`doc_type` is not constrained** in the database; a misspelled value is
   storable and fails only when read back through `DocType`.
 - **No `ON DELETE`** on the foreign key; nothing deletes collections or documents.
-- **`outbox` has no foreign key to `documents`** and rows are never deleted.
-  `published_at IS NULL` is the backlog; the relay sets the column. Deleting
-  published rows after 30 days is proposed, not built (ADR 0031).
+- **`outbox` has no foreign key to `documents`** and unpublished rows are never deleted.
+  `published_at IS NULL` is the backlog; the relay sets the column. A
+  command deletes rows published more than 30 days ago; nothing schedules it (ADR 0031).
 - **`outbox_id` orders by insert, not commit**: no global ordering
   ([inventory §2](EVENT-INVENTORY.md#2-delivery-guarantees)). **`jsonb`
   normalises** key order and whitespace.
@@ -406,7 +407,7 @@ live in Render's dashboard or in GitHub Environments, never in the repository
 | Database | Neon free PostgreSQL, **direct** URL (not the pooled PgBouncer one) | ADR 0025 |
 | Region | Frankfurt for both (Render `frankfurt`, Neon AWS `eu-central-1`) | ADR 0025 |
 | Broker | Upstash Redis, free plan | ADR 0027 |
-| Relay and indexing consumer | `.github/workflows/relay.yml`: two steps of one job, scheduled at `4-59/15 * * * *` and by hand, `main` only | ADRs 0027, 0032 |
+| Relay and indexing consumer | `.github/workflows/relay.yml`: two steps of one job, `main` only. A Cloudflare Worker starts it every 30 minutes; GitHub's schedule, `4-59/15 * * * *`, is a fallback | ADRs 0027, 0032 |
 | Deploy trigger | A commit on `main`, after its CI checks pass (`autoDeployTrigger: checksPass`) | `render.yaml` |
 | Migrations | `.github/workflows/migrate.yml`: `workflow_dispatch` only, `main` only, one at a time, upgrade only. **Never at container start** (ADR 0019) | ADR 0025 |
 | Daily check | `.github/workflows/watchdog.yml`: opens an issue if the backlog is old, the relay is silent, the schedules are about to be disabled or the Redis keep-alive failed | `docs/runbooks/watchdog.md` |
@@ -417,8 +418,9 @@ Known costs that reach a consumer:
 - **Two cold starts in a row.** Render sleeps the API after 15 idle minutes (up
   to about a minute to wake); Neon suspends after 5. A first request after a
   quiet spell can take close to a minute.
-- **The relay's schedule is not guaranteed.** GitHub can start a run late or skip it,
-  and disables schedules after 60 days without repository activity. `GET
+- **The relay's trigger can stop.** It depends on a Cloudflare Worker and a GitHub token
+  that expires. GitHub's schedule, the fallback, skips most runs and is disabled after 60
+  days without repository activity. `GET
   /outbox/backlog` shows what is waiting.
 - **The stream is trimmed at about 100,000 entries**, read or not (ADR 0029).
 - **Reads are public**: whoever has a `document_id` can download its content.
@@ -431,7 +433,7 @@ Known costs that reach a consumer:
 
 | Item | What is open | Why it matters here |
 |---|---|---|
-| ADR 0031 | Deleting published outbox rows after 30 days is accepted in principle; the rest awaits approval | ADR 0008 here removes an old schema class only once no unpublished row carries it. Unpublished rows would never be deleted |
+| ADR 0031 | How and when the command that deletes old published outbox rows runs | ADR 0008 here removes an old schema class only once no unpublished row carries it. Unpublished rows are never deleted |
 | ADR 0029 | The stream's bound rests on estimates | A consumer that is off for longer than the stream holds loses events |
 | Health endpoint | Not added; adding one is an API change | Probes depend on `/openapi.json` meanwhile |
 | Two `413`s | Whether they should share a status; told apart by `code` | Any client of the HTTP API |

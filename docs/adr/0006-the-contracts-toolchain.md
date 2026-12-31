@@ -1,7 +1,7 @@
 # 6. The contracts toolchain: the ingestion service's, and where it differs
 
 - **Status:** Accepted
-- **Last revised:** 2026-10-28
+- **Last revised:** 2026-12-31
 
 ## Context
 
@@ -86,14 +86,15 @@ reasons and are kept.
 ## Decision
 
 - `pyproject.toml`: distribution `devtools-rag-contracts`, import root
-  `rag_contracts`, `requires-python = ">=3.14"`, no runtime dependencies, a `dev`
-  group of `coverage`, `mypy`, `pytest` and `ruff` locked at ingestion's
-  versions, and ingestion's tool configuration less the two exemptions above.
+  `rag_contracts`, `requires-python = ">=3.14"`, no runtime dependency until ADR
+  0007 added Pydantic, a `dev` group of `coverage`, `mypy`, `pytest` and `ruff`
+  locked at ingestion's versions, and ingestion's tool configuration less the two
+  exemptions above.
 - `uv.lock` is committed. Consumers ignore it; it fixes the development tools, so
   a tool release cannot turn CI red without a commit (ingestion ADR 0008).
 - Coverage: branches measured, and the floor is what CI measured, rounded down —
-  ingestion ADR 0024's rule. Today that is **100**, over a package with no
-  statements yet.
+  ingestion ADR 0024's rule. That is **100**, set over a package with no
+  statements and kept since the first schema.
 - CI: one job, `Lint, types, tests`, with ingestion's steps plus the package step
   above.
 
@@ -102,8 +103,8 @@ reasons and are kept.
 **Positive: the first schema is checked the way a consumer will use it**, not
 only the way a contributor's editable install sees it.
 
-**Negative: a floor of 100 measured over nothing.** It holds today because there
-is nothing to miss. The first schema either keeps it or lowers it, in a pull
+**Negative: a floor of 100 was measured over nothing.** It held at first because
+there was nothing to miss. The schemas have kept it. Lowering it takes a pull
 request that says why. Never with a `pragma`.
 
 **Negative: ruff formats Python inside Markdown.** `ruff format --check .`

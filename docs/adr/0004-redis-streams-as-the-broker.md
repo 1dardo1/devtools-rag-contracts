@@ -1,7 +1,7 @@
 # 4. Redis Streams as the broker
 
 - **Status:** Accepted
-- **Last revised:** 2026-10-28
+- **Last revised:** 2026-12-31
 
 ## Context
 
@@ -15,17 +15,18 @@ principle 9 lists "broker choice" among the decisions that need one.
 
 **The source reasoning is short, and this record does not lengthen it.**
 `ARCHITECTURE.md` §2 gives three reasons for Redis Streams and names one
-alternative. Nothing more was compared, and nothing has yet run against Redis:
-the relay (ingestion unit 4.3) is not written, and the compose stack leaves
-Redis out until it is, because "a Redis nothing reads from would pass its
-health check while making the outbox look drained" (ingestion ADR 0021).
+alternative. Nothing more was compared, and nothing had run against Redis when
+this was written. The relay and both consumers have since run against a hosted
+one, and the compose stack includes Redis and the relay (ingestion ADRs 0021 and
+0027).
 
 ## Options considered
 
 - **RabbitMQ.** A dedicated message broker. `ARCHITECTURE.md` §2 names it as
   "the choice if complex routing or dead-letter topologies were required".
-  Rejected because neither is required: there is one event type, one producer
-  and one consumer.
+  Rejected because neither is required: there was one event type, one producer
+  and one consumer. There are three event types now, but each stream still has one
+  producer and one consumer (contracts ADR 0011).
 - **Leave the broker open until the relay is built.** Rejected: Phase 3 has to
   decide what a stream entry looks like and what the stream is called
   (`docs/EVENT-INVENTORY.md` §3, questions 2 and 3), and those answers depend
@@ -39,16 +40,17 @@ health check while making the outbox look drained" (ingestion ADR 0021).
 The relay publishes outbox rows to **Redis Streams**, and the retrieval service
 consumes them through a **consumer group** (`ARCHITECTURE.md` §2, §5 Phase 9).
 
-What this decision does **not** settle, and leaves to Phase 3 here:
+What this decision did **not** settle, and left to Phase 3 here. Contracts ADR
+0007 has since answered all three:
 
 - **The shape of a stream entry.** An entry is a flat map of strings, so the
-  payload either travels as one JSON field or is flattened into several. The
-  relay should stay a dumb pipe (ingestion ADR 0014), which favours the first,
-  but it is not decided (`docs/EVENT-INVENTORY.md` §3.2).
+  payload either travels as one JSON field or is flattened into several. It
+  travels as one, because the relay should stay a dumb pipe (ingestion ADR 0014).
 - **The stream name**, and whether there is one stream per event type or one
-  for everything (§3.3).
+  for everything. There is one per direction: `documents.events`, and
+  `documents.indexing` for the results (contracts ADRs 0011 and 0012).
 - **Where `event_type` and the schema version travel**, inside the payload or
-  beside it in the entry (§3.4).
+  beside it in the entry. `event_type` is beside it and the version inside.
 
 **The broker carries announcements, never content.** `DocumentIngested` leaves
 the document's bytes out on purpose; pushing up to 5 MiB per document through
@@ -73,11 +75,11 @@ dead-letter topologies as the reason to pick RabbitMQ instead. If the retrieval
 consumer needs somewhere to put an event it cannot process, that is built by
 hand on top of streams, or this decision is revisited.
 
-**Negative: the choice is unexercised.** No message has been published, and
-the three reasons above are expectations rather than measurements. The first
-evidence for or against them arrives with ingestion unit 4.3.
+**Negative: the reasons are not measured.** Streams and consumer groups work here:
+both services publish and consume through them. Throughput has only been exercised
+with tens of documents, so that reason is still an expectation.
 
-**Negative: Redis has to be hosted somewhere, and nowhere is chosen.** The
-ingestion API runs on Render's free web service, which the relay will not fit
-(ingestion ADR 0025); the broker it publishes to is a further piece of
-infrastructure that the public deployment does not yet include.
+**Negative: Redis has to be hosted somewhere.** The ingestion API runs on Render's
+free web service, and its broker is a further piece of infrastructure: Upstash's
+free plan, 250 MB, with no replication, and deleted after about 30 days without
+requests (ingestion ADR 0027).
