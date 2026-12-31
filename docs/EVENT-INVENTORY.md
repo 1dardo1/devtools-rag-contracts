@@ -141,7 +141,7 @@ These come from the outbox's design and the relay (ingestion ADRs 0012 and 0028)
 - **Arbitrary delay.** The relay publishes later: a Cloudflare Worker starts it every
   30 minutes, with GitHub's schedule as a fallback (ingestion ADR 0027). That is why
   `occurred_at` is the instant of ingestion, not of publication (ingestion ADR 0009).
-  Retrieval's consumer then waits for a person to start it (retrieval ADR 0011).
+  The same Worker starts retrieval's consumer ten minutes later (retrieval ADR 0011).
 
 ### What a consumer can rely on to recognise a repeat
 

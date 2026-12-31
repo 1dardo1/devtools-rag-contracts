@@ -145,7 +145,7 @@ both pin. Checked on 2026-12-31.
   <https://devtools-rag-retrieval.onrender.com>.
 - **How the background jobs start:** a Cloudflare Worker starts ingestion's relay
   workflow every 30 minutes, with GitHub's own schedule as a fallback (its ADR 0027).
-  Retrieval's consumer is started by hand.
+  The same Worker starts retrieval's consumer ten minutes later (its ADR 0011).
 - **Never pin `v0.2.0`**: it has no `py.typed`, and its `source_url` pattern was
   stricter than ingestion's rule (ADR 0007). `v0.3.0` is valid, without the result
   events. CI's wheel step checks for `py.typed`.

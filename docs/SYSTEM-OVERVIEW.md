@@ -73,8 +73,8 @@ sequenceDiagram
    ingestion ([ADR 0010](adr/0010-how-retrieval-reads-a-documents-content.md)). It
    splits the text into passages without cutting code examples
    ([retrieval ADR 0009][r09]), turns each passage into a vector (a list of numbers
-   that captures its meaning) and stores both in Qdrant. **A person starts this
-   workflow; it has no schedule** ([retrieval ADR 0011][r11]).
+   that captures its meaning) and stores both in Qdrant. The same Worker starts
+   it every 30 minutes, ten minutes after the relay ([retrieval ADR 0011][r11]).
 5. **Report.** Retrieval publishes `DocumentIndexed` or `DocumentIndexingFailed` to a
    second stream, `documents.indexing`. The relay workflow's second step reads it and
    updates the document's status
@@ -179,8 +179,8 @@ Free-plan limits are those the linked record gives. Providers change them.
 - **How it works.** It runs a repository's workflows on temporary machines, on a push,
   on a schedule, by hand or when another program asks.
 - **Why it is needed.** Render's free plan has no background processes, so these jobs
-  run here: the relay, started by the Cloudflare Worker; a daily check on a schedule;
-  the consumer, the corpus loader, the evaluation, the database migration and this package's
+  run here: the relay and the consumer, started by the Cloudflare Worker; a daily check
+  on a schedule; the corpus loader, the evaluation, the database migration and this package's
   [release](adr/0009-releases-are-made-by-a-workflow-a-person-starts.md) by hand. It also
   runs every repository's tests.
 
