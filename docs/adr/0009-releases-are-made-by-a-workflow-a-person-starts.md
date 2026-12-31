@@ -1,7 +1,7 @@
 # 9. Releases are made by a workflow a person starts
 
 - **Status:** Accepted
-- **Last revised:** 2026-11-24
+- **Last revised:** 2026-12-31
 
 ## Context
 
@@ -68,12 +68,12 @@ Both were possible by hand, and the first nearly happened.
 **Positive: the agent's inability to write tags stops blocking a release.** A
 person starts one workflow; nothing else is needed from them.
 
-**Negative: it has not been run.** Its pieces were checked against this
-repository one at a time (reading the version, the exit codes of the
-tag-exists check, the CI query for a commit with and without a result), but the
-workflow as a whole, and `gh release create` in particular, had not been executed
-when this was written, and `actionlint` was not run. The dry run is how the first
-use finds out. Treat the first real release as the test of the second half.
+**Negative: it had not been run when this was written.** Its pieces were checked
+against this repository one at a time (reading the version, the exit codes of the
+tag-exists check, the CI query for a commit with and without a result), but not the
+workflow as a whole, and `actionlint` was not run. It has since made `v0.3.0`
+(2026-11-24) and `v0.4.0` (2026-12-29), each after a dry run. Its refusals have not
+been seen in a real run.
 
 **Negative: it is the only workflow in this repository that can write.** CI has
 `contents: read`; this one has `contents: write`, which is what creating a release

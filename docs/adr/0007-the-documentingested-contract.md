@@ -1,22 +1,22 @@
 # 7. The `DocumentIngested` contract
 
 - **Status:** Accepted
-- **Last revised:** 2026-12-12
+- **Last revised:** 2026-12-31
 
 ## Context
 
-`DocumentIngested` is the one event the system publishes, and ingestion already
-writes it to its outbox. **Nothing has read those rows yet**: the relay, ingestion
-4.3, does not exist. That is the last moment at which any answer below costs
-nothing, because from the first published entry on, each one changes something
-already on the wire.
+When this was decided, `DocumentIngested` was the one event the system published,
+and ingestion already wrote it to its outbox. **Nothing had read those rows**: the
+relay, ingestion 4.3, did not exist. That was the last moment at which any answer
+below cost nothing. The relay has published since 2026-12-29 (ingestion ADR 0027), so
+each one now changes something already on the wire.
 
 `docs/EVENT-INVENTORY.md` §3 lists seven questions. This record answers them, and
 the schema in `src/rag_contracts/events/document_ingested.py` is the answer in
 code. It covers the event's *shape*. It does not cover the compatibility policy
-and the first release tag, which follow in their own pull request, nor the two
-gaps of inventory §4 (the consumer cannot fetch content; nothing reports indexing
-back), which each need a proposal of their own.
+and the first release tag, which are ADR 0008, nor the two gaps of inventory §4
+(the consumer could not fetch content; nothing reported indexing back), which ADRs
+0010 to 0012 close.
 
 ## Options considered
 
@@ -126,8 +126,8 @@ back), which each need a proposal of their own.
 
 **Positive: the contract is checked against the payload ingestion really writes.**
 The first test is the inventory's example, character for character, and a second
-shows that a payload with no version, which is what the rows already in ingestion's
-outbox look like, validates as version 1.
+shows that a payload with no version, which is what the rows ingestion wrote before
+its ADR 0026 look like, validates as version 1.
 
 **Negative: a consumer can no longer assume `source_url` is a URL.** It receives
 whatever the producer's rule let through, including values a browser would not
@@ -136,8 +136,8 @@ the price of the rule above.
 
 **Negative: two definitions of the metadata rules now exist** — the ingestion
 domain's and this package's. They agree today. Nothing makes them keep agreeing
-except a test in ingestion that passes the real outbox payload through this model,
-which is the next pull request and is not here.
+except tests in ingestion that build the real outbox payload with this model
+(`test_the_outbox_payload_is_the_contract.py`, ingestion ADR 0026).
 
 **Negative: a consumer cannot be exhaustive over `doc_type`.** A `match` with no
 default case is a bug waiting for the first new value. The cost of an open field is
@@ -151,7 +151,7 @@ optional one.
 
 **Negative: `Literal[1]` is a wall.** When version 2 exists, a consumer that has
 not been updated refuses its events outright. That is the point, and it also means
-a breaking change is a coordinated deployment, which the policy has to say.
+a breaking change is a coordinated deployment, which ADR 0008 describes.
 
 **Negative: Pydantic's behaviour is now part of the contract.** Which spellings of
 a timestamp are accepted, and how a UUID is written, are Pydantic 2's. The range

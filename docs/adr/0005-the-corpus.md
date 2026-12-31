@@ -1,7 +1,7 @@
 # 5. The corpus: developer documentation for the system's own stack
 
 - **Status:** Accepted
-- **Last revised:** 2026-10-28
+- **Last revised:** 2026-12-31
 
 ## Context
 
@@ -73,25 +73,25 @@ the corpus affects the metadata fields and nothing else there.
 Every other part of the system stays corpus-agnostic, so swapping the corpus
 would change metadata, a chunking rule and a dataset, not the design.
 
-**Negative: nobody has scheduled collecting it.** The roadmap decided *what*
-the documents are and never scheduled *gathering* them, and the retrieval
-service's evaluation phase cannot happen without them (ingestion
-`OPEN-DECISIONS.md` §6 and `BUILD-PLAN.md`). As of this record the corpus is a
-decision, not a dataset.
+**Negative: collecting it was extra work nobody had scheduled.** The roadmap
+decided *what* the documents are and never scheduled *gathering* them, and the
+retrieval service's evaluation phase could not happen without them. They were
+loaded on 2026-12-30: 39 pages about five of the six libraries. Qdrant's are left
+out, because no licence for them was found (retrieval ADR 0016).
 
-**Negative: the metadata is part of the wire contract.** The four fields travel
-in `DocumentIngested`, and `doc_type` is a closed set of 25 values, so adding a
-documentation kind is a domain change in ingestion and may be a breaking change
-for a consumer that validates against the set (`docs/EVENT-INVENTORY.md` §1.3,
-§3.1). `library_version` is free text, not a parsed version, so the
-version-sensitive cases this corpus was chosen for cannot rely on comparing it.
+**Negative: the metadata is part of the wire contract.** The four fields travel in
+`DocumentIngested`, and `doc_type` is a closed set of 25 values in ingestion, so
+adding a documentation kind is a domain change there. On the wire it is an open
+string, so it is not a breaking change (`docs/EVENT-INVENTORY.md` §1.3, contracts ADR
+0007). `library_version` is free text, not a parsed version, so the version-sensitive
+cases this corpus was chosen for cannot rely on comparing it.
 
 **Negative: the baseline erodes.** The second reason rests on models getting
 these libraries wrong today. As training cutoffs move past `uv` and Pydantic
 v2, that gap is expected to narrow, and the version-sensitive cases will need
 to follow newer releases to stay measurable.
 
-**Negative: the chunking rule constrains a service that does not exist.** "Never
-split a fenced code block" is fixed here before any chunker is designed, and
+**Negative: the chunking rule constrained a service that did not exist.** "Never
+split a fenced code block" was fixed here before any chunker was designed, and
 it may cost chunk-size uniformity when an example is long. That trade-off
-belongs to the retrieval service's own chunking ADR.
+belongs to the retrieval service's own chunking ADR, its 0009.

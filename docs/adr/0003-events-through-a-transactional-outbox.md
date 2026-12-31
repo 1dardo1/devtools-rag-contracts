@@ -1,7 +1,7 @@
 # 3. The services communicate through events and a transactional outbox
 
 - **Status:** Accepted
-- **Last revised:** 2026-12-12
+- **Last revised:** 2026-12-31
 
 ## Context
 
@@ -12,12 +12,11 @@ when one of them is down. This decision was taken when the system was designed
 and recorded in `ARCHITECTURE.md` §2 ("Why events and not a direct HTTP call")
 and §5 Phase 4; this record writes it down where the system's ADRs belong.
 
-Unlike the broker (contracts ADR 0004), much of this decision is already built.
-The ingestion service writes the outbox row in the document's own transaction
-(ingestion ADRs 0012, 0013, 0014 and 0017), and an integration test,
-`TestTheDocumentAndItsOutboxRowAreAtomic`, proves it through the real use case.
-**The relay that publishes those rows does not exist yet** (ingestion unit
-4.3), so nothing has ever been delivered.
+This decision is built. The ingestion service writes the outbox row in the document's
+own transaction (ingestion ADRs 0012, 0013, 0014 and 0017), and an integration test,
+`TestTheDocumentAndItsOutboxRowAreAtomic`, proves it through the real use case. The
+relay that publishes those rows (ingestion unit 4.3) has delivered events since
+2026-12-29 (ingestion ADR 0027).
 
 ## Options considered
 
@@ -37,8 +36,8 @@ The ingestion service writes the outbox row in the document's own transaction
 
 **Work crosses the boundary only as published events.** Ingestion never calls
 the retrieval service to tell it about a document. How the consumer then reads
-the document's content is a separate question, still open: the event leaves the
-bytes out, and nothing serves them yet (`docs/EVENT-INVENTORY.md` §4.1).
+the document's content is a separate question, because the event leaves the
+bytes out: it calls one route on ingestion (contracts ADR 0010).
 
 **The producer writes the event to an outbox in the same database transaction
 as the change it announces.** For ingestion that is the document row and its
@@ -73,11 +72,11 @@ documents.
 insert, not at commit, so a lower `outbox_id` can commit after a higher one and
 be published later (ingestion ADR 0012). No consumer may assume an order.
 
-**Negative: the event is late by an unbounded amount.** A second, or twenty
-minutes if the broker was down. That is why `occurred_at` is the instant of
-ingestion and never of publication (ingestion ADR 0009), and it means the
-retrieval index is always eventually, never immediately, consistent with what
-ingestion has accepted.
+**Negative: the event is late by an unbounded amount.** About 30 minutes when the
+relay's trigger works, and longer if it or the broker is down (ingestion ADR 0027).
+That is why `occurred_at` is the instant of ingestion and never of publication
+(ingestion ADR 0009), and it means the retrieval index is always eventually, never
+immediately, consistent with what ingestion has accepted.
 
 **Negative: the invariant is only as strong as the wiring, and no type protects
 it.** A document repository and an outbox publisher on two different
@@ -85,13 +84,13 @@ connections typecheck and are not atomic (ingestion ADR 0014). It is held by an
 integration test of the composition, not by the design alone.
 
 **Negative: a third process has to be run and watched.** The relay runs
-unattended, and a crashed relay and an idle one both write nothing; making that
-silence legible is an open decision due before 4.3 (ingestion `BUILD-PLAN.md`).
-It also does not fit the free plan the ingestion API is deployed on, so 4.3
-reopens the hosting question (ingestion ADR 0025).
+unattended, and a crashed relay and an idle one both write nothing; ingestion
+ADR 0027 reads that silence as the age of the oldest unpublished event. It also
+does not fit the free plan the ingestion API is deployed on, so it runs from a
+GitHub Actions workflow (ingestion ADRs 0025 and 0027).
 
-**Negative: events flow one way until the report-back is built.** Nothing carries
-indexing results back to ingestion yet, so its document status stays `pending`
+**Negative: one direction was not enough.** Nothing in this decision carries
+indexing results back to ingestion, so its document status stayed `pending`
 (`docs/EVENT-INVENTORY.md` §4.2). Contracts ADR 0011 decides the mechanism: retrieval
 publishes result events to a second stream and ingestion, which becomes a consumer
-too, reads them. It is decided and not built, and the events' shape is not defined.
+too, reads them. Contracts ADR 0012 defines the events, and both sides are built.

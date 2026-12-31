@@ -1,7 +1,7 @@
 # Toolchain reference: how the ingestion service is set up
 
 **What this is.** A reference copy of the toolchain and working conventions of
-`devtools-rag-ingestion`, checked against its `main` at `e38d3ba` on 2026-12-30. It was
+`devtools-rag-ingestion`, checked against its `main` at `d245a55` on 2026-12-31. It was
 the input to this repository's scaffold, and is what a difference is measured against.
 
 **What this is not.** This repository's own configuration. That is `pyproject.toml`
@@ -357,7 +357,8 @@ belongs in `checks`.
 the `production` Environment, never two at once, `uv sync --locked --no-dev`, then
 `alembic current` / `upgrade head` / `current`. Database-specific (ADR 0025).
 
-**`relay.yml`** runs the relay and then the indexing consumer, scheduled and by hand,
+**`relay.yml`** runs the relay and then the indexing consumer. A Cloudflare Worker starts it
+every 30 minutes; it also has a schedule, as a fallback, and can be started by hand. It runs
 in the `relay` Environment (ADRs 0027, 0032). **`watchdog.yml`** is a daily check that
 opens an issue when something needs attention (`docs/runbooks/watchdog.md`).
 

@@ -13,7 +13,7 @@ answer.
 this file is wrong until it is corrected, and the pull request that changes the code
 is where to correct it.
 
-Last checked on 2026-12-30, against `devtools-rag-ingestion` `main` at `e38d3ba` and
+Last checked on 2026-12-31, against `devtools-rag-ingestion` `main` at `d245a55` and
 the publisher and consumer in `devtools-rag-retrieval`.
 
 ---
@@ -22,7 +22,7 @@ the publisher and consumer in `devtools-rag-retrieval`.
 
 | Event | Producer | Consumer | Stream | Status |
 |---|---|---|---|---|
-| `DocumentIngested` | ingestion | retrieval | `documents.events` | Published by ingestion's relay, scheduled every 15 minutes. Consumed by a workflow a person starts |
+| `DocumentIngested` | ingestion | retrieval | `documents.events` | Published by ingestion's relay, started every 30 minutes. Consumed by a workflow a person starts |
 | `DocumentIndexed` | retrieval | ingestion | `documents.indexing` | Published by retrieval's consumer. Read by the second step of ingestion's relay workflow |
 | `DocumentIndexingFailed` | retrieval | ingestion | `documents.indexing` | The same |
 
@@ -138,8 +138,8 @@ These come from the outbox's design and the relay (ingestion ADRs 0012 and 0028)
 - **Loss is possible after it.** Both streams are trimmed at about 100,000 entries
   (`MAXLEN ~ 100000`, ingestion ADR 0029 and retrieval ADR 0013), read or not, so a
   consumer that is off for too long misses the oldest.
-- **Arbitrary delay.** The relay publishes later: it is scheduled every 15 minutes,
-  and GitHub does not guarantee schedules (ingestion ADR 0027). That is why
+- **Arbitrary delay.** The relay publishes later: a Cloudflare Worker starts it every
+  30 minutes, with GitHub's schedule as a fallback (ingestion ADR 0027). That is why
   `occurred_at` is the instant of ingestion, not of publication (ingestion ADR 0009).
   Retrieval's consumer then waits for a person to start it (retrieval ADR 0011).
 

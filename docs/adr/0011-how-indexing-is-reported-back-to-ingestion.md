@@ -1,22 +1,25 @@
 # 11. How indexing is reported back to ingestion
 
 - **Status:** Accepted
-- **Last revised:** 2026-12-29
+- **Last revised:** 2026-12-31
 
 ## Context
 
 Ingestion's `Document` has the state machine `pending -> processing -> indexed |
-failed`, and nothing calls `start_processing()`, `mark_indexed()` or `mark_failed()`,
-so every stored document is `pending` (`docs/EVENT-INVENTORY.md` §4.2). `POST
-.../documents` answers `202`, "recorded, not finished", which promises a status that
-cannot move. Events flow one way, and contracts ADR 0003 said closing that "would make
-ingestion a consumer too, and is not decided".
+failed`, and nothing called `start_processing()`, `mark_indexed()` or `mark_failed()`,
+so every stored document was `pending` (`docs/EVENT-INVENTORY.md` §4.2). `POST
+.../documents` answers `202`, "recorded, not finished", which promised a status that
+could not move. Events flowed one way, and contracts ADR 0003 said closing that "would
+make ingestion a consumer too, and is not decided".
 
 `docs/proposals/indexing-report-back.md` compared four ways and recommended one.
 Carlos accepted its recommendation on 2026-12-12, with the sub-decisions below. **Only
 the mechanism is decided here.** The events' shape is in ADR 0012: it was left out because a field no domain needs
 is a guess on the wire (`CLAUDE.md`), and the facts such an event carries belong to
-retrieval's Phase 8, in a repository that is still empty.
+retrieval's Phase 8, in a repository that was still empty.
+
+**It is built** (2026-12-31): retrieval publishes the results, and ingestion has
+recorded them on the deployed service.
 
 ## Options considered
 
@@ -69,22 +72,21 @@ out if that relaxes.
    (`DocumentIndexingStarted` or similar) would be a new event, a minor release under
    ADR 0008.
 
-**Open, and not decided here** (the events' names and fields, the failure reason
-and the stream's name and bound are now in ADR 0012):
+**Not decided here, and decided since** (the events' names and fields, the failure
+reason and the stream's name and bound are in ADR 0012):
 
-- **Storing the failure reason.** The domain's `mark_failed()` takes none and the
-  `documents` table has no column for one.
-- **Whether the consumer is a second workflow or a second step of the relay's.**
+- **Storing the failure reason.** Ingestion logs it and does not store it (ADR 0012).
+- **Whether the consumer is a second workflow or a second step of the relay's.** It
+  is a second step (ingestion ADR 0032).
 - **Ingestion's port change.** `DocumentRepository` has no way to save a changed
-  document (`add`, `get`, `exists_with_content_hash`, `count_in_collection`). That
-  needs Carlos's approval in ingestion's own proposal.
+  document. A port of its own does it, `DocumentStatusRecorder` (ingestion ADR 0032).
 
-**Order of work.** (1) The content-fetch gap is settled first (ADR 0010), because
-retrieval cannot consume anything until then. (2) Retrieval's Phase 8 defines what
-indexing produces. (3) A later contracts ADR defines the two events, and a minor
-release (ADR 0008) adds them: defining an event contract is an ADR trigger, and this
-record is not that one. (4) Ingestion's consumer ships **before** retrieval starts
-publishing, so entries never wait on a stream that may trim them.
+**Order of work, all of it done.** (1) The content-fetch gap is settled first (ADR
+0010), because retrieval cannot consume anything until then. (2) Retrieval's Phase 8
+defines what indexing produces. (3) A later contracts ADR defines the two events, and
+a minor release (ADR 0008) adds them: defining an event contract is an ADR trigger,
+and this record is not that one. (4) Ingestion's consumer ships **before** retrieval
+starts publishing, so entries never wait on a stream that may trim them.
 
 ## Consequences
 
@@ -92,24 +94,25 @@ publishing, so entries never wait on a stream that may trim them.
 The machinery is the one already chosen for the other direction: a stream, a consumer
 group, `redis-py` and a `--once` command on a schedule.
 
-**Negative: the status lags, up to about ten minutes.** The relay's schedule (up to 5
-minutes), plus retrieval's indexing time, plus the consumer's schedule (up to 5
-minutes). The status is always late, never live. Until a report arrives `pending`
+**Negative: the status lags, by an unbounded amount.** The relay's trigger (every 30
+minutes, ingestion ADR 0027), plus the wait until a person starts retrieval's consumer
+(retrieval ADR 0011), plus up to 30 minutes for ingestion's consumer, which runs in the
+relay's workflow. The status is always late, never live. Until a report arrives `pending`
 means "no report received", not "not indexed".
 
-**Negative: ingestion becomes a consumer.** `docs/ARCHITECTURE.md`'s topology and
-ingestion's `CLAUDE.md` describe it as a producer only. They change in a pair of pull
-requests, because `ARCHITECTURE.md` and `COLLABORATION.md` are kept identical in both
-repositories; neither is edited here.
+**Negative: ingestion becomes a consumer.** `docs/ARCHITECTURE.md` and ingestion's
+`CLAUDE.md` described it as a producer only, and now say both.
 
-**Negative: a second scheduled job with the first one's risks.** GitHub's schedule is
-not a promise, it is disabled after 60 days without repository activity, and a
+**Negative: a second scheduled command with the first one's risks.** It shares the
+relay's workflow. A Cloudflare Worker starts it, GitHub's schedule is a fallback that
+is not a promise and is disabled after 60 days without repository activity, and a
 workflow nobody runs fails silently (ingestion ADR 0027).
 
-**Negative: the command budget is arithmetic, not measured, and the Upstash test has
-not been run.** About 8,640 runs a month at two or three Redis commands per idle run is
-roughly 17,000 to 26,000 of Upstash's 500,000 monthly commands, on top of the relay's.
-Whether the free plan persists data and counts stream commands normally is unverified.
+**Negative: the command budget is arithmetic, not measured.** About 1,440 runs a month,
+one every 30 minutes, at two or three Redis commands per idle run is roughly 2,900 to
+4,300 of Upstash's 500,000 monthly commands, on top of the relay's. The Upstash test
+(ingestion ADR 0027) found that the free plan persists data. That stream commands are
+billed like any other comes from its documentation.
 
 **Negative: retrieval has no outbox.** It has no relational store, so "write my state
 and announce it" cannot be atomic. The substitute is to acknowledge the
@@ -121,8 +124,8 @@ a crash, which may cost money. It is weaker than a transactional outbox.
 before ingestion reads it, the status stays `pending`: a stale value, never a wrong
 one.
 
-**Negative: this record alone lets nothing be built on the wire.** The events came
-later, in ADR 0012, and the gap stays open until both services use them.
+**Negative: this record alone let nothing be built on the wire.** The events came
+later, in ADR 0012, and the gap closed when both services used them, on 2026-12-30.
 
 **Correction made with this record.** The negative consequence "events flow one way" in
 contracts ADR 0003 is corrected in place, and ADR 0007's stream decision is annotated.

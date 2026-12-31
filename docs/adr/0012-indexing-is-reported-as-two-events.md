@@ -1,7 +1,7 @@
 # 12. Indexing is reported as two events on a stream of their own
 
 - **Status:** Accepted
-- **Last revised:** 2026-12-29
+- **Last revised:** 2026-12-31
 
 ## Context
 
@@ -52,7 +52,7 @@ which holds the full argument.
   retrieval treats only the `document_not_found` code as such (ADR 0010), never
   any `404`: `failed` is terminal.
 - **The bound, `MAXLEN ~ 100000`, is set by retrieval's publisher** and recorded in
-  a retrieval ADR. It is not in the package.
+  retrieval ADR 0013. It is not in the package.
 - **The consumer's rules.** Delivery is at-least-once and unordered. A report for the
   status already held changes nothing; the first report applied wins and a
   conflicting one is ignored and logged (ADR 0011); a report for an unknown document,
@@ -61,7 +61,7 @@ which holds the full argument.
 - **Under ADR 0008 these are new events: a minor release, `0.4.0`**, made by the
   `Release` workflow (ADR 0009). No existing schema changes, so there is no
   consumers-first rollout. The order is ADR 0011's: release; ingestion moves its pin
-  and ships the consumer; retrieval moves its pin and publishes.
+  and ships the consumer; retrieval moves its pin and publishes. All three are done.
 
 ## Consequences
 
@@ -81,7 +81,8 @@ diagnosis needs both services' logs, joined by `document_id`.
 so consumers still upgrade before a new event matters to them.
 
 **Negative: an entry that raises for ever is never reported**, and its document
-stays `pending`. What stops that retry is Phase 9's decision.
+stays `pending`. Retrieval ADR 0010 sets no limit on the attempts: every run fails
+until a person looks.
 
 **Negative: the size of the bound rests on a guess.** At about 200 bytes an entry,
 not measured, it is about 20 MB of Upstash's 250 MB, and would nearly fill the 30

@@ -2,7 +2,7 @@
 
 For a reader who knows nothing about the project. It says what the system does, how
 a document and a question travel through it, and what each outside service is for.
-Checked against the three repositories and the public services on 2026-12-30.
+Checked against the three repositories and the public services on 2026-12-31.
 Decisions are linked, not repeated.
 
 ## What it does
@@ -66,9 +66,9 @@ sequenceDiagram
    transaction, so a stored document always has its announcement
    ([ADR 0003](adr/0003-events-through-a-transactional-outbox.md)).
 3. **Relay.** A separate command reads the notes and sends each as a
-   `DocumentIngested` event to the Redis stream `documents.events`. It is scheduled
-   every 15 minutes ([ingestion ADR 0027][i27]), but GitHub does not guarantee
-   schedules: runs can start late or be skipped. It can also be started by hand.
+   `DocumentIngested` event to the Redis stream `documents.events`. A small Cloudflare
+   Worker starts it every 30 minutes ([ingestion ADR 0027][i27]). GitHub's own schedule
+   is only a fallback, because it skipped most runs. It can also be started by hand.
 4. **Consumer.** Retrieval's consumer reads the event and fetches the text from
    ingestion ([ADR 0010](adr/0010-how-retrieval-reads-a-documents-content.md)). It
    splits the text into passages without cutting code examples
@@ -98,7 +98,10 @@ sequenceDiagram
     B->>R: POST /query, with X-API-Key
     R->>M: Turn the question into a vector
     R->>Q: Search by meaning and by keywords
-    Q-->>R: The five best passages
+    R->>L: Rewrite the question as search queries
+    R->>M: Turn each query into a vector
+    R->>Q: Search again for each
+    Q-->>R: The best passages, five at most
     R->>L: Question and passages
     L-->>R: Answer
     R-->>B: Answer and its source links
@@ -109,9 +112,11 @@ sequenceDiagram
    allowance ([retrieval ADR 0014][r14]).
 2. **Search.** The question becomes a vector with the same model as the passages.
    Qdrant searches twice, by meaning and by keywords, and merges the two lists
-   ([retrieval ADR 0012][r12]).
+   ([retrieval ADR 0012][r12]). The same is done for up to two search queries that the
+   language model writes from the question, to correct its spelling and separate the
+   things it asks ([retrieval ADR 0018][r18]).
 3. **Answer.** Up to five passages go to the language model, which is told to answer
-   only from them. If nothing is found, the model is not asked and the reply says that
+   only from them. If nothing is found, it is not asked to answer and the reply says that
    the corpus does not cover the question.
 4. **Sources.** The links come from the stored metadata, never from the model's text.
 
@@ -126,7 +131,7 @@ Free-plan limits are those the linked record gives. Providers change them.
 | Service | What it does here | Free-plan limit | Decided in |
 |---|---|---|---|
 | Render | Runs the two web APIs | Sleeps after 15 idle minutes; 750 hours a month per workspace; 512 MB of memory | [ingestion 0025][i25], [retrieval 0011][r11] |
-| Neon | Ingestion's PostgreSQL | 100 compute hours a month; suspends after 5 idle minutes; storage 0.5 GB in [ingestion 0025][i25], 1 GB in [ingestion 0027][i27] | [ingestion 0025][i25] |
+| Neon | Ingestion's PostgreSQL | 100 compute hours a month; suspends after 5 idle minutes; storage 1 GB ([ingestion 0027][i27]) | [ingestion 0025][i25] |
 | Upstash Redis | The two event streams | 250 MB; 500,000 commands a month; deleted after about 30 idle days | [0004](adr/0004-redis-streams-as-the-broker.md), [ingestion 0027][i27] |
 | Qdrant Cloud | The search index | Suspended after a week without use; deleted if not reactivated within four weeks | [retrieval 0008][r08] |
 | Cloudflare Workers AI | The two AI models | 10,000 neurons a day, shared by indexing, questions and evaluation | [retrieval 0006][r06], [retrieval 0007][r07] |
@@ -167,15 +172,15 @@ Free-plan limits are those the linked record gives. Providers change them.
   "neurons", its unit of work. On the free plan a call over the allowance is refused
   instead of billed, and the allowance renews at 00:00 UTC.
 - **Why it is needed.** `bge-m3` turns text into vectors, for English and Spanish, and
-  `gemma-4-26b-a4b-it` writes the answers.
+  `gemma-4-26b-a4b-it` rewrites the questions and writes the answers.
 
 ### GitHub Actions
 
 - **How it works.** It runs a repository's workflows on temporary machines, on a push,
-  on a schedule or by hand.
+  on a schedule, by hand or when another program asks.
 - **Why it is needed.** Render's free plan has no background processes, so these jobs
-  run here: the relay and a daily check on a schedule; the consumer, the corpus loader,
-  the evaluation, the database migration and this package's
+  run here: the relay, started by the Cloudflare Worker; a daily check on a schedule;
+  the consumer, the corpus loader, the evaluation, the database migration and this package's
   [release](adr/0009-releases-are-made-by-a-workflow-a-person-starts.md) by hand. It also
   runs every repository's tests.
 
@@ -199,3 +204,4 @@ Free-plan limits are those the linked record gives. Providers change them.
 [r14]: https://github.com/1dardo1/devtools-rag-retrieval/blob/main/docs/adr/0014-the-query-endpoint-is-public-with-limits-and-one-fixed-collection.md
 [r16]: https://github.com/1dardo1/devtools-rag-retrieval/blob/main/docs/adr/0016-the-corpus-is-loaded-and-measured-by-programs-outside-the-service.md
 [r17]: https://github.com/1dardo1/devtools-rag-retrieval/blob/main/docs/adr/0017-uploaded-documents-live-in-memory-until-midnight.md
+[r18]: https://github.com/1dardo1/devtools-rag-retrieval/blob/main/docs/adr/0018-questions-are-rewritten-before-searching.md

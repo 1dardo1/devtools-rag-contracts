@@ -2,7 +2,7 @@
 
 **What this is.** A digest of all 33 architecture decision records in
 `devtools-rag-ingestion`, one section each, in order, so that nobody working here
-has to go and read them there. **As of** ingestion `main` at `e38d3ba`, 2026-12-30.
+has to go and read them there. **As of** ingestion `main` at `d245a55`, 2026-12-31.
 Sections 0001 to 0011, 0013, 0018, 0020, 0022 and 0023 were written from the records
 of 2026-10-28, which have not changed in substance since. The rest were brought up to
 date.
@@ -57,7 +57,7 @@ ingestion-only, summarised so a reader knows it exists.
 | 0028 | The relay publishes then marks each batch inside one locked transaction | **directly** |
 | 0029 | The Redis stream is bounded by an approximate count of 100000 messages | **directly** |
 | 0030 | The relay uses redis-py, the synchronous client, to talk to Redis | no |
-| 0031 | Published outbox rows are deleted after 30 days, by a separate command (**proposed**) | **directly** |
+| 0031 | Published outbox rows are deleted after 30 days, by a separate command | **directly** |
 | 0032 | Indexing reports are recorded through a narrow port that locks the document | **directly** |
 | 0033 | Creating anything needs a key; reading stays public | no |
 
@@ -528,8 +528,9 @@ outage of GitHub or a deleted tag breaks ingestion's build.
 **Binds contracts:** directly. It decides when events reach the stream.
 
 `python -m rag_ingestion.relay` has two modes: `--once`, from a GitHub Actions
-workflow scheduled every 15 minutes, and `--loop`, for compose or a future always-on
-host. The broker is Upstash's free plan. Every 5 minutes was rejected because it would
+workflow that a Cloudflare Worker starts every 30 minutes, and `--loop`, for compose or
+a future always-on host. GitHub's own 15-minute schedule is a fallback: it created 3 of
+its first 121 runs. The broker is Upstash's free plan. Every 5 minutes was rejected because it would
 keep Neon awake for about 180 compute hours a month, by estimate, against 100 free
 ones. A paid Render worker is the simpler answer, rejected only by the no-payment
 rule.
@@ -537,8 +538,9 @@ rule.
 **Silence is read three ways:** `GET /outbox/backlog`, one JSON log line per run, and
 a non-zero exit when the oldest unpublished event is older than 30 minutes.
 
-**Negatives.** GitHub does not guarantee schedules, and disables them after 60 days
-without repository activity; if it stops running the workflow, no run fails. The free
+**Negatives.** Cloudflare holds a GitHub token that can start this repository's
+workflows. GitHub disables schedules after 60 days without repository activity; if the
+workflow stops running, no run fails. The free
 Redis has no replication and is deleted after about 30 idle days. A watchdog workflow
 writes a test key twice a week; whether that counts as activity is not confirmed.
 
@@ -574,12 +576,13 @@ protocol by hand; Upstash's REST API, which ties the adapter to one vendor.
 
 ## 0031. Published outbox rows are deleted after 30 days, by a separate command
 
-**Binds contracts:** directly, if accepted. **Proposed, and not built.** Accepted in
-principle: deleting published rows, the 30 days and a separate command.
+**Binds contracts:** directly. Accepted on 2026-12-30 and built: `python -m
+rag_ingestion.outbox_retention`. **Nothing schedules it**; how and when it runs is not
+decided.
 
-An unpublished row would never be deleted, so the check that contracts ADR 0008 asks
+An unpublished row is never deleted, so the check that contracts ADR 0008 asks
 for before removing an old schema class, that no unpublished row carries it, still
-works. **Negative:** an event older than 30 days could no longer be sent again.
+works. **Negative:** an event older than 30 days can no longer be sent again.
 
 ## 0032. Indexing reports are recorded through a narrow port that locks the document
 
@@ -599,7 +602,8 @@ acknowledges.
 
 It runs as the second step of the relay workflow. Rejected: a wider
 `DocumentRepository`; one conditional `UPDATE`, which would put the legal transitions
-in SQL. **Negative:** there is no alarm, so a consumer that never runs goes unnoticed.
+in SQL. **Negative:** it has no alarm of its own; the daily watchdog only
+notices when no run of the whole workflow succeeds.
 
 ## 0033. Creating anything needs a key; reading stays public
 
@@ -616,13 +620,8 @@ guesses.
 
 ## Records that lag the code
 
-Found on 2026-12-30, for ingestion to correct:
+None known. Those found on 2026-12-30 (0026, 0027 and 0032) were corrected in ingestion
+on 2026-12-31.
 
-| ADR | It says | The code |
-|---|---|---|
-| 0026 | The relay has not shipped, so changing the payload is still free | The relay publishes |
-| 0027 | The schedule is `3-59/15 * * * *` | `relay.yml` has `4-59/15 * * * *` |
-| 0032 | The workflow step is not built yet, and nothing runs the command on a schedule | It is the second step of `relay.yml` |
-
-Also open: 0013 left the translation of a lost-race `UniqueViolation` for later, and
+Still open: 0013 left the translation of a lost-race `UniqueViolation` for later, and
 nothing in `src/` translates it.
